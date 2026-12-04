@@ -85,6 +85,8 @@ python scripts/exercise-08/deepagent_sast_demo.py --vtm-dir scripts/exercise-08/
 
 These files cover routing and ownership models. The checkout's `views.py` exceeds the shared reader's 32 KiB file limit, so use the walkthrough to discuss which conclusions the selected files can support.
 
+Use the [Django authorization examples](DJANGO_AUTHORIZATION_REFERENCE.md) to walk through ownership checks, queryset scoping, and permissions for writes. The examples are instructor material for the VTM walkthrough and sit outside the benchmark prompts.
+
 The legacy standalone file and directory helpers and the intentionally vulnerable URL fetch lesson remain in Exercise 08 for isolated instructor review. The benchmark and VTM walkthrough share the constrained reader and the same stage policy. The [multi-skill demonstration](../extras/exercise-23/INSTRUCTIONS.md) remains supplemental.
 
 <details>
