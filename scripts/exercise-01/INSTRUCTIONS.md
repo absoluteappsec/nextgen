@@ -76,3 +76,24 @@ python scripts/exercise-01/prompt_engineering.py
 ## Discussion · What belongs in an Agent Skill?
 
 Which parts of the prompt would you want to reuse on a different codebase? Consider identifying trust boundaries, tracing caller-controlled data, checking authorization at the resource or operation, and citing evidence. Which details should stay with this experiment, such as the output schema or examples? How would you use the same benchmark later to measure the effect of packaging the review procedure into an Agent Skill?
+
+## Trainer notes
+
+<details>
+<summary>Live benchmark and discussion prompts</summary>
+
+Use this exercise early in the course. Have students predict how the prompt changes will affect false positives and false negatives. Then let them run the comparison on their own reports before showing these results.
+
+In a live Nova Micro benchmark, each prompt ran twice on the same six cases with the same model settings. All responses were valid.
+
+| Prompt | Correct classifications | False positives | False negatives | Precision | Recall | Total tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 6/12 | 6 | 0 | 50.0% | 100% | 3,014 |
+| Task-specific | 8/12 | 4 | 0 | 60.0% | 100% | 4,682 |
+| Few-shot | 8/12 | 0 | 4 | 100% | 33.3% | 12,119 |
+
+1. **Discuss the accuracy tie.** Both variants got 8 of 12 classifications right. The task-specific prompt caught all three vulnerable cases in both runs and still produced false positives. The few-shot prompt eliminated false positives, missed both access-control weaknesses in both runs, and used about 2.6 times as many tokens as the task-specific prompt. Which would you choose for a first-pass security review? What would change your answer?
+2. **Read the evidence behind a true positive.** In `case-01`, the task-specific prompt correctly flagged the profile lookup as vulnerable but called it SQL injection. Have students identify the missing ownership check and explain what the bound SQL parameter actually protects.
+3. **Ask what the benchmark can support.** Two runs give 12 attempts on six distinct cases. Use them to examine repeatability and discuss tradeoffs on this dataset. What new, independently labeled cases would you add before trusting either prompt on unfamiliar code?
+
+</details>
