@@ -1,108 +1,78 @@
-# Exercise 0x01 - Prompt Engineering
+# Exercise 01 · Evaluate prompt changes
 
-## Objective
-Familiarize yourself with different prompt engineering frameworks through implementation and replacement within the provided script.
+Measure how changing the instructions affects security code review. Use the same six cases and Bedrock runner from Exercise 00a. A **prompt** is the text that tells the model what to do. The runner supplies the same code and application assumptions and validates the model's response. Each prompt includes the instructions for the required JSON format.
 
-The goal of the provided script is to query security information from the vector database previously generated from code for the open source Juice Shop project and to find out as much information about the application as possible.
+Use your Python 3.12 course environment and the same Bedrock configuration as [Exercise 00a](../exercise-00a/INSTRUCTIONS.md). Run the commands from the repository root. The examples use the course's default Nova Micro profile and two runs per prompt, or twelve model calls per report. If you selected a different model in Exercise 00a, pass that same `--model ID` to every benchmark command. Use the same AWS region and profile throughout.
 
-## Instructions
-### 1. Familiarize yourself with the prompt in the provided script
-Open _exercise-01/prompt\_engineering.py_ and browse to the prompt.
+## 1. Inspect your baseline
 
-```python
-system_prompt_template = """
-Analyze source code and provide detailed security and functional insights as requested.
+Open the [original baseline prompt](../exercise-00a/prompts/baseline.txt). Identify what it asks the model to do and the three fields each answer must contain. Leave the file as provided.
 
-Code for analysis:
-{context}
-"""
-```
-AND
-```python
-user_question = """
-Tell me about the application, its functionality, libraries and framworks, and any potential security issues you can identify from the codebase provided in the context.
-"""
+Open your saved Exercise 00a JSON report. Find its `prompt`, `model_id`, `inference_configuration`, `dataset`, and `runs`. Under `aggregate_metrics`, find the number of correct classifications out of all attempts in `successful_and_correct`. For a direct comparison, the reference report needs the same settings and two runs. If your saved report meets those conditions, use its path in place of `ex01-baseline.json` below. Otherwise, capture a two-run reference with the original prompt.
+
+```console
+python scripts/exercise-00a/baseline_eval.py --runs 2 --output scripts/exercise-00a/results/ex01-baseline.json
 ```
 
-### 2. Prompt Output
-First, observe that the current prompt is ambiguous and not well defined. The lack of definition gives the LLM flexibility to be creative but results in a different answer each time we run the script. Since this prompt is not setup as a chat bot, run it 2 or 3 times and compare the answers.
+Choose a fresh output filename for each experiment. The runner preserves already saved reports.
 
-Command:
-```sh
-python exercise-01/prompt_engineering.py
-```
-Output:
-```text
-Based on the code snippets provided, here's a comprehensive analysis of the OWASP Juice Shop application:
+## 2. Try the task-specific prompt
 
-Application Overview:
-- OWASP Juice Shop is an intentionally insecure web application designed for security training and awareness
-- It's an open-source project hosted by OWASP, developed to demonstrate various web application security vulnerabilities
-- Written primarily in TypeScript/Angular for frontend and Node.js/Express for backend
-- Purposefully includes multiple security flaws to educate developers and security professionals
-...
+Read [task-specific.txt](prompts/task-specific.txt). The prompt turns the general task into a short code review procedure. It asks who controls each input, what needs protection, and which controls are on the path to the resource or operation. For access control, it asks whether permission covers the specific action or object. For injection, it asks whether untrusted input can become part of an interpreted instruction. The reason should cite code or an assumption that supports the decision.
+
+Keep the original JSON contract. Use `true` or `false` for `is_vulnerable`, include the applicable category or `null` in `vulnerability_type`, and give a short `reason`.
+
+```console
+python scripts/exercise-00a/baseline_eval.py --prompt scripts/exercise-01/prompts/task-specific.txt --runs 2 --output scripts/exercise-00a/results/ex01-task-specific.json
 ```
 
-### 3. Manual Prompt Change
-Think about the discussion on well-structured prompts and various frameworks. Change both the `system_prompt_template` and `user_question` instructions to a defined AI role and discrete task that you would like to accomplish.
+## 3. Change one instruction
 
-For example:
-```python
-system_prompt_template = """
-You are a expert security code review analyst, with experience analyzing all types of source code for security vulnerabilities. You are meticulous about confirming technical details with code-backed justifications. Query the provided source code and provide detailed insights as requested.
+Save a copy of `task-specific.txt` as `scripts/exercise-01/prompts/my-task-specific.txt`. Change one review instruction and write down what you expect to see. For example, ask the model to identify where the caller's permission comes from when it discusses access control. Leave the JSON instructions as provided. Keep the model, dataset, inference settings, and number of runs fixed.
 
-Code for analysis:
-{context}
-"""
-
-user_question = """
-Analyze the provided application and provide a detailed list of its purpose, functionality, and security impacting libraries and framworks. Identify possible potential security issues you can identify from the codebase provided in the context.
-"""
+```console
+python scripts/exercise-00a/baseline_eval.py --prompt scripts/exercise-01/prompts/my-task-specific.txt --runs 2 --output scripts/exercise-00a/results/ex01-custom.json
 ```
 
-Run the script a couple more times and compare the output with the previous prompt and question.
+## 4. Add worked examples
 
-```sh
-python exercise-01/prompt_engineering.py
+Read [few-shot.txt](prompts/few-shot.txt). A **few-shot prompt** includes a small number of worked examples. This version keeps the task-specific instructions and adds two pairs of standalone examples. Within each pair, similar-looking code gets a different result because a security control changes. The examples show how to support both vulnerable and non-vulnerable answers.
+
+Keep prompt examples separate from the evaluation cases. Showing the model a benchmark case or its expected answer can reward recognition of the example instead of applying the review method to a new case. Use independently written examples and keep evaluation cases, hints, and explanations out of your prompt.
+
+```console
+python scripts/exercise-00a/baseline_eval.py --prompt scripts/exercise-01/prompts/few-shot.txt --runs 2 --output scripts/exercise-00a/results/ex01-few-shot.json
 ```
 
-### 4. Utilize a defined prompt
-Defining the role and task gets us closer to the output we desire, but may also introduce additional creativity and unexpected output. Let's take one of the pre-defined framework scripts and compare the output. Copy the content of _prompts/2-ape.txt_ into both the `system_prompt_template` and `user_question` variable.
+## 5. Compare the results
 
-Run the script again and compare the output with the previous prompt and question. The APE example neglects defined roles and output is still fuzzy, so attempt to fix that in subsequent runs.
+Use the offline comparison command with a reference report followed by one or more alternatives. The bracketed value next to each case shows consistency across repetitions. The outcomes appear in run order for each case.
 
-```sh
-python exercise-01/prompt_engineering.py
+```console
+python scripts/exercise-01/compare_results.py scripts/exercise-00a/results/ex01-baseline.json scripts/exercise-00a/results/ex01-task-specific.json scripts/exercise-00a/results/ex01-custom.json scripts/exercise-00a/results/ex01-few-shot.json
 ```
 
-### 5. Prompt Experimentation
-There are a few examples of different prompt framworks (APE, RACE, COSTAR, Reflexion) in the _prompts_ folder. Review (and maybe run) each of them to compare output. For example, test out placement of the prompt layout in both the system prompt vs. the user question.
+To isolate the effect of the worked examples, use the original task-specific report as the reference. To isolate your own instruction change, compare the edited version against that same reference.
 
-To complete this exercise, have the LLM output results in the following format:
-```text
-1. Application Overview
-OWASP Juice Shop is an intentionally insecure web application designed as a comprehensive security training and awareness tool. Developed using modern web technologies, it serves as an educational platform for demonstrating and exploring various web application security vulnerabilities. The application simulates an e-commerce juice shop environment, allowing users to interact with products, create accounts, and perform various actions while intentionally incorporating security flaws that can be discovered and exploited during security testing and training.
-
-2. Key Functionalities
-- User Registration and Authentication: Allows users to create accounts, log in, and manage profile settings
-- Product Browsing and Ordering: Enables users to view, select, and purchase juice products
-- Photo Wall/Memory Sharing: Provides a feature for users to upload and share images with captions
-- Two-Factor Authentication: Offers optional enhanced account security through 2FA setup
-- Challenge and Score Tracking: Includes a scoring system for identifying and solving security challenges
-
-3. Libraries and Frameworks Used
-- Angular: Primary frontend framework for building the single-page application
-- Express.js: Backend web application framework for Node.js
-- RxJS: Reactive programming library for handling asynchronous operations
-- Material Design: UI component library for consistent design and interactions
-- NGX-Translate: Internationalization library for multi-language support
-
-4. Potential Security Issues
-- Broken Authentication: Multiple authentication-related vulnerabilities, including weak password policies and potential session management issues
-- Cross-Site Scripting (XSS): Insufficient input validation and sanitization could allow script injection in user-controlled fields
-- Insecure File Upload: The photo wall feature may lack proper file type and size validation, potentially enabling malicious file uploads
-- Improper Access Controls: Potential authorization bypass vulnerabilities in user profile and administrative functions
-- Security Misconfiguration: Intentional security flaws designed to demonstrate common configuration-related risks, which could be exploited in real-world scenarios
-
-The application is explicitly designed to showcase security vulnerabilities, making it an excellent educational tool for cybersecurity professionals and developers to understand and learn about web application security risks.
+```console
+python scripts/exercise-01/compare_results.py scripts/exercise-00a/results/ex01-task-specific.json scripts/exercise-00a/results/ex01-custom.json scripts/exercise-00a/results/ex01-few-shot.json
 ```
+
+The comparer warns and skips pairs with conflicting recorded settings, AWS regions or configured profiles, dataset identities, schemas, scoring versions, or run counts. If a report lacks AWS metadata, confirm the same AWS setup was used. Older reports may also lack explicit schema and scoring metadata. A comparison involving one of these reports is provisional, so rerun the configuration named in the warning to verify those settings.
+
+- Start with the successful-and-correct rate and coverage. Higher accuracy with lower coverage can mean the prompt returned usable answers only on easier cases. Check invalid outputs and execution failures separately.
+- Compare precision and recall alongside their denominators. Look at specific cases that changed, such as a false negative becoming a true positive or a previously correct decision becoming a false positive. Check whether each change repeats.
+- Open the saved `reason` and `vulnerability_type` beside the ground-truth explanation. A correct binary answer can still cite the wrong control, identify the wrong weakness, or rely on an unsupported assumption. Assess the evidence separately from the score.
+- Compare time and reported token totals. Time includes client setup and network calls. Token counts show how many attempts reported usage. A longer prompt can add tokens and instructions without improving decisions. Conflicting directions or irrelevant examples can make answers less useful. Use the saved evidence before attributing a difference to prompt length or claiming an improvement on this small dataset.
+
+## Optional supplement · Juice Shop prompt frameworks
+
+The original [Juice Shop walkthrough](JUICE_SHOP_SUPPLEMENT.md) uses vector retrieval and covers the Basic, APE, RACE, COSTAR, and Reflexion prompts. It remains available as a separate activity with its original script and prompts.
+
+```console
+python scripts/exercise-01/prompt_engineering.py
+```
+
+## Discussion · What belongs in an Agent Skill?
+
+Which parts of the prompt would you want to reuse on a different codebase? Consider identifying trust boundaries, tracing caller-controlled data, checking authorization at the resource or operation, and citing evidence. Which details should stay with this experiment, such as the output schema or examples? How would you use the same benchmark later to measure the effect of packaging the review procedure into an Agent Skill?
