@@ -4,12 +4,12 @@ Build a Multi-Step Security Analysis Workflow using DeepAgents
 
 ## Instructions
 ### 1. Run Demo Script
-Open _exercise-08/deepagent\_sast\_demo.py_ to observe the baseline workflow and output.
+Open _scripts/exercise-08/deepagent\_sast\_demo.py_ to observe the baseline workflow and output.
 
 Once again, the initial script focuses on the VTM (Vulnerable Task Manager) application, but has the ability to browse directories and view files via DeepAgent's built-in tools.
 
 ```sh
-python exercise-08/deepagent_sast_demo.py
+python scripts/exercise-08/deepagent_sast_demo.py
 ```
 
 ### 2. Improve Findings
@@ -18,7 +18,7 @@ Modify the script to enhance security finding accuracy and coverage. The prompt 
 ```python
 instructions = """
 You are an agent designed to analyze Python/Django code for vulnerabilities.
-The source code is located at ./repo/
+The source code is located at the virtual root /. Skills are under /skills/.
 
 ### Analysis Process
 1. Initial Review:
@@ -55,4 +55,8 @@ Your final response must be in JSON format, containing the following fields:
 Add in a new step that utilizes the output from the initial prompt as input to a new call to for report generation. This can be done in the current script or by creating a new script that takes specific input.
 
 ### 5. Custom Tools (Optional)
-Build a new tool and add it to the tool list for expanded functionality.
+Use [Exercise 04a](../exercise-04a/INSTRUCTIONS.md) to review a constrained tool and its tests before wiring in a new capability.
+
+The default demo mounts the VTM clone and its bundled skills read-only. DeepAgents uses in-memory state at `/scratch/` for its own artifacts. Use the dedicated training checkout and keep credentials and unrelated files outside the mounted roots. Virtual path checks and tool restrictions supplement an isolated training environment.
+
+The standalone file and directory helpers are legacy examples. They normalize paths without enforcing a repository boundary and are not registered in this demo. `fetch_url_tool.py` retains the intentionally vulnerable SSRF example for instructor review in an isolated lab. The default demo does not register it or expose a documentation fetch tool. Supply any required documentation as reviewed local course material.

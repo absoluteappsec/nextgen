@@ -1,6 +1,7 @@
 """
 Directory viewing tools for LangGraph ReAct demonstration.
 Simplified versions of directory tools for educational purposes.
+Legacy reference only. These helpers do not enforce a repository boundary.
 """
 
 import os
