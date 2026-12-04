@@ -1,0 +1,14 @@
+[
+  {
+    "id": "invoice-authorization",
+    "case_id": "invoice-detail",
+    "text": "For the invoice detail endpoint, what does the code show about object-level authorization and route registration?",
+    "expected_artifacts": ["billing-routes", "invoice-policy"]
+  },
+  {
+    "id": "catalog-input",
+    "case_id": "catalog-archive",
+    "text": "How is catalog sort input handled on the current and archive routes? Identify any validation defined and which route uses it.",
+    "expected_artifacts": ["catalog-routes", "sort-policy"]
+  }
+]

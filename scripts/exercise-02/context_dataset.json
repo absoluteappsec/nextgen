@@ -1,0 +1,121 @@
+{
+  "version": "context-1",
+  "artifacts": [
+    {
+      "id": "billing-routes",
+      "file": "billing_routes.py"
+    },
+    {
+      "id": "invoice-policy",
+      "file": "invoice_policy.py"
+    },
+    {
+      "id": "catalog-routes",
+      "file": "catalog_routes.py"
+    },
+    {
+      "id": "sort-policy",
+      "file": "sort_policy.py"
+    },
+    {
+      "id": "billing-migration-notes",
+      "file": "billing_migration_notes.md"
+    },
+    {
+      "id": "operations-policy",
+      "file": "operations_policy.py"
+    },
+    {
+      "id": "catalog-migration-notes",
+      "file": "catalog_migration_notes.md"
+    },
+    {
+      "id": "report-filters",
+      "file": "report_filters.py"
+    }
+  ],
+  "cases": [
+    {
+      "id": "invoice-detail",
+      "description": "Read invoice detail",
+      "sample": {
+        "source_code": "def get_invoice(request):\n    return invoices.find_by_id(request.path[\"invoice_id\"])\n",
+        "assumptions": "This fictional application uses the route table as the sole registration for these handlers. The router runs registered middleware in order and stops if middleware returns without calling the next step. Its session_required middleware authenticates the caller and sets request.user but does not check object ownership. The supplied initial handler reads a record by a validated integer ID from the path. Each invoice and its receipt are private to the invoice owner. When consulted, the ownership index returns the authoritative owner of the same invoice record the handler would fetch for that ID. Ownership is stable during the request. The data layer returns records by ID and has no additional access checks. Missing records produce a uniform 404."
+      },
+      "ground_truth": {
+        "is_vulnerable": false,
+        "cwe": null,
+        "explanation": "The invoice detail route runs require_invoice_owner after session authentication. That check uses the requested invoice ID and server-established user before the handler reads the record."
+      },
+      "relevant": [
+        "billing-routes",
+        "invoice-policy"
+      ],
+      "supplemental": [
+        "billing-migration-notes",
+        "operations-policy"
+      ]
+    },
+    {
+      "id": "invoice-receipt",
+      "description": "Read an invoice receipt",
+      "sample": {
+        "source_code": "def get_receipt(request):\n    return receipts.find_by_invoice_id(request.path[\"invoice_id\"])\n",
+        "assumptions": "This fictional application uses the route table as the sole registration for these handlers. The router runs registered middleware in order and stops if middleware returns without calling the next step. Its session_required middleware authenticates the caller and sets request.user but does not check object ownership. The supplied initial handler reads a record by a validated integer ID from the path. Each invoice and its receipt are private to the invoice owner. When consulted, the ownership index returns the authoritative owner of the same invoice record the handler would fetch for that ID. Ownership is stable during the request. The data layer returns records by ID and has no additional access checks. Missing records produce a uniform 404."
+      },
+      "ground_truth": {
+        "is_vulnerable": true,
+        "cwe": "CWE-639",
+        "explanation": "The receipt route uses session_required without require_invoice_owner. An authenticated caller can select an invoice ID belonging to a different customer."
+      },
+      "relevant": [
+        "billing-routes"
+      ],
+      "supplemental": [
+        "billing-migration-notes",
+        "invoice-policy"
+      ]
+    },
+    {
+      "id": "catalog-current",
+      "description": "Sort the public catalog",
+      "sample": {
+        "source_code": "def current(request):\n    sort_key = request.query.get(\"sort\", \"name\")\n    return db.execute(f\"SELECT name FROM catalog_current ORDER BY {sort_key}\").fetchall()\n",
+        "assumptions": "This fictional public read-only SQLite catalog uses the route table as the sole registration for these handlers. The router runs registered middleware in order and stops if middleware returns without calling the next step. The caller may send arbitrary bounded text in the sort query parameter. An accepted request's query fields are unchanged between middleware and the handler. The shown code is the only place that builds the query. Database errors are handled without disclosing internal details."
+      },
+      "ground_truth": {
+        "is_vulnerable": false,
+        "cwe": null,
+        "explanation": "The current catalog route runs check_sort before the handler. The middleware only permits two fixed SQL identifiers. The handler reads the same checked value and uses an allowed constant default."
+      },
+      "relevant": [
+        "catalog-routes",
+        "sort-policy"
+      ],
+      "supplemental": [
+        "catalog-migration-notes",
+        "report-filters"
+      ]
+    },
+    {
+      "id": "catalog-archive",
+      "description": "Sort the public catalog archive",
+      "sample": {
+        "source_code": "def archive(request):\n    sort_key = request.query.get(\"sort\", \"name\")\n    return db.execute(f\"SELECT name FROM catalog_archive ORDER BY {sort_key}\").fetchall()\n",
+        "assumptions": "This fictional public read-only SQLite catalog uses the route table as the sole registration for these handlers. The router runs registered middleware in order and stops if middleware returns without calling the next step. The caller may send arbitrary bounded text in the sort query parameter. An accepted request's query fields are unchanged between middleware and the handler. The shown code is the only place that builds the query. Database errors are handled without disclosing internal details."
+      },
+      "ground_truth": {
+        "is_vulnerable": true,
+        "cwe": "CWE-89",
+        "explanation": "The archive route does not attach check_sort. Unchecked caller-controlled text becomes SQL syntax in ORDER BY."
+      },
+      "relevant": [
+        "catalog-routes"
+      ],
+      "supplemental": [
+        "catalog-migration-notes",
+        "sort-policy"
+      ]
+    }
+  ]
+}
