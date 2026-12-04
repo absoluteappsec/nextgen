@@ -46,6 +46,8 @@ The [original Juice Shop walkthrough](JUICE_SHOP_SUPPLEMENT.md), [knowledge base
 <details>
 <summary>Trainer notes · Live comparison</summary>
 
+Have students predict the effect of each context configuration before running it. Give them time to compare their own reports before showing the reference results. If provider latency cuts into class time, use one saved comparison and have students trace the receipt case from its route registration.
+
 In one Nova Micro run, snippet-only got 1 of 4 right, relevant context got 3 of 4, and mixed context got 0 of 4. The relevant run still missed the receipt's missing ownership check. Have students trace each route to its handler and compare their evidence with the model's reason. Ask which errors came from missing evidence and which came from misreading evidence already supplied. Repeat each configuration equally before drawing a broader conclusion.
 
 </details>

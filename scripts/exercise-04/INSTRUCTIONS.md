@@ -64,6 +64,8 @@ These two questions and the tiny, manually scored corpus are examples for discus
 <details>
 <summary>Trainer notes · Live comparison</summary>
 
+Have students predict which files each method will return. Compare retrieval recall before revealing the downstream classifications. If embedding access is unavailable during class, run the offline lexical preview and use a previously saved comparison for the semantic walkthrough.
+
 In one run, both methods returned the same two files for each question and found one of the two expected files. They ordered the invoice files differently. Downstream, lexical got 1 of 2 binary labels right and semantic got 2 of 2. Both missed the invoice ownership implementation. Ask what the route registration alone establishes and what the reviewer would need before verifying ownership enforcement. Discuss how to test whether ranking order influenced the answers across repeated runs.
 
 </details>
