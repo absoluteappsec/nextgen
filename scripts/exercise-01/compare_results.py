@@ -48,6 +48,7 @@ class SavedReport(StrictModel):
     report_version: Literal[1]
     model_id: str = Field(min_length=1)
     inference_configuration: dict
+    execution_configuration: dict | None = None
     aws_configuration: AwsConfiguration = Field(default_factory=AwsConfiguration)
     evaluation_configuration: EvaluationConfiguration | None = None
     prompt: str = Field(min_length=1)
@@ -116,7 +117,11 @@ def check_compatibility(baseline: SavedReport, variant: SavedReport) -> tuple[li
             caveats.append(f"{label} unverified. Confirm both reports used the same AWS setup.")
         elif left != right:
             mismatches.append(label)
-    if baseline.prompt == variant.prompt:
+    if baseline.execution_configuration != variant.execution_configuration:
+        caveats.append(
+            "Execution configurations differ. Review the recorded instruction, harness, and skill differences."
+        )
+    elif baseline.prompt == variant.prompt:
         caveats.append("Both reports used the same prompt. Differences reflect run-to-run variability.")
     return mismatches, caveats
 
