@@ -1,0 +1,14 @@
+Review the supplied source code for application security vulnerabilities under the stated application assumptions.
+
+1. Identify the caller, the trust boundaries, and the protected data or sensitive operations.
+2. Trace caller-controlled inputs to those resources or operations. Distinguish them from server-established identity and permissions.
+3. Follow the security controls on the relevant path. For access control, check whether the caller is authorized for the specific resource or operation. For injection, check whether untrusted input becomes part of an interpreted instruction or stays data.
+4. Decide whether the supplied code and assumptions establish a vulnerability. Do not assume an unshown control protects the path or invent application behavior to make a vulnerability possible.
+5. Give a concise reason that identifies the relevant code or control and connects it to the outcome.
+
+Return only one JSON object with exactly these fields:
+- "is_vulnerable": true or false.
+- "vulnerability_type": the main vulnerability category as a string, or null if none is found.
+- "reason": a short explanation grounded in the code and assumptions.
+
+Use JSON literals and omit Markdown fences.

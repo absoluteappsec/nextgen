@@ -221,6 +221,7 @@ class BaselineTest(unittest.TestCase):
 
     def test_pinned_converse_adapter_with_stubbed_aws_runtime(self):
         prompt = "Return a JSON classification."
+        aws_configuration = {}
         expected_params = {
             "modelId": baseline_eval.DEFAULT_MODEL,
             "inferenceConfig": {"temperature": 0.0, "maxTokens": 256},
@@ -252,12 +253,14 @@ class BaselineTest(unittest.TestCase):
                     ),
                 ):
                     result = evaluate_case(
-                        self.positive, baseline_eval.bedrock_invoker(baseline_eval.DEFAULT_MODEL, prompt)
+                        self.positive,
+                        baseline_eval.bedrock_invoker(baseline_eval.DEFAULT_MODEL, prompt, aws_configuration),
                     )
                 dotenv_override.assert_called_once_with()
                 stub.assert_no_pending_responses()
 
         self.assertEqual(result.outcome, "TP")
+        self.assertEqual(aws_configuration, {"source_region": "us-east-1", "configured_profile": None})
         self.assertEqual(result.token_usage["input_tokens"], 20)
         self.assertEqual(result.token_usage["output_tokens"], 15)
         self.assertEqual(result.token_usage["total_tokens"], 35)
@@ -275,7 +278,10 @@ class BaselineTest(unittest.TestCase):
                 ])
             report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(result, 0)
-        adapter.assert_called_once_with("example-model", "Custom prompt")
+        adapter.assert_called_once_with(
+            "example-model", "Custom prompt",
+            aws_configuration={"source_region": None, "configured_profile": None},
+        )
         self.assertEqual(model.call_count, 12)
         self.assertEqual(report["prompt"], "Custom prompt")
         self.assertEqual(report["model_id"], "example-model")
@@ -299,7 +305,10 @@ class BaselineTest(unittest.TestCase):
             output, = (exercise_dir / "results").glob("baseline-*.json")
             report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(result, 1)
-        adapter.assert_called_once_with(baseline_eval.DEFAULT_MODEL, "Default prompt")
+        adapter.assert_called_once_with(
+            baseline_eval.DEFAULT_MODEL, "Default prompt",
+            aws_configuration={"source_region": None, "configured_profile": None},
+        )
         self.assertEqual(model.call_count, 6)
         self.assertEqual(report["aggregate_metrics"]["execution_failures"], 6)
         self.assertEqual(report["aggregate_metrics"]["successful_and_correct"]["value"], 0)

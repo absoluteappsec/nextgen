@@ -16,8 +16,10 @@ from time import perf_counter
 
 from evaluation import (
     Dataset,
+    EVALUATION_VERSION,
     InvokeModel,
     ModelResponse,
+    Prediction,
     Sample,
     calculate_metrics,
     classification_consistency,
@@ -39,13 +41,18 @@ def build_messages(prompt: str, sample: Sample) -> list[tuple[str, str]]:
     ]
 
 
-def bedrock_invoker(model_id: str, prompt: str) -> InvokeModel:
+def bedrock_invoker(
+    model_id: str, prompt: str, aws_configuration: dict[str, str | None] | None = None
+) -> InvokeModel:
     """Build the function the evaluator calls once per sample."""
     from botocore.config import Config
     from dotenv import load_dotenv
     from langchain_aws import ChatBedrockConverse
 
     load_dotenv()
+    if aws_configuration is not None:
+        # Mirror Botocore's environment profile precedence without resolving credentials.
+        aws_configuration["configured_profile"] = os.getenv("AWS_DEFAULT_PROFILE", os.getenv("AWS_PROFILE"))
     model = None
 
     def invoke(sample: Sample) -> ModelResponse:
@@ -56,6 +63,8 @@ def bedrock_invoker(model_id: str, prompt: str) -> InvokeModel:
             model = ChatBedrockConverse(
                 model_id=model_id, config=Config(**CLIENT_CONFIG), **INFERENCE
             )
+            if aws_configuration is not None:
+                aws_configuration["source_region"] = model.client.meta.region_name
         reply = model.invoke(build_messages(prompt, sample))
         if reply is None:
             return ModelResponse(text=None)
@@ -127,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
 
     timestamp = datetime.now(timezone.utc)
     output = args.output or EXERCISE_DIR / "results" / timestamp.strftime("baseline-%Y%m%dT%H%M%S-%fZ.json")
+    aws_configuration: dict[str, str | None] = {"source_region": None, "configured_profile": None}
     try:
         dataset_bytes = (EXERCISE_DIR / "dataset.json").read_bytes()
         dataset = Dataset.model_validate_json(dataset_bytes)
@@ -136,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         if output.exists():
             raise FileExistsError(f"Output file already exists: {output}")
         output.parent.mkdir(parents=True, exist_ok=True)
-        invoke = bedrock_invoker(args.model, prompt)
+        invoke = bedrock_invoker(args.model, prompt, aws_configuration=aws_configuration)
     except (OSError, ValueError, ImportError) as exc:
         parser.error(str(exc))
 
@@ -198,6 +208,11 @@ def main(argv: list[str] | None = None) -> int:
         "timestamp": timestamp.isoformat(),
         "model_id": args.model,
         "inference_configuration": {**INFERENCE, "client": CLIENT_CONFIG, "output_mode": "prompted_json"},
+        "aws_configuration": aws_configuration,
+        "evaluation_configuration": {
+            "version": EVALUATION_VERSION,
+            "prediction_schema": Prediction.model_json_schema(),
+        },
         "prompt": prompt,
         "dataset": {"version": dataset.version, "sha256": hashlib.sha256(dataset_bytes).hexdigest()},
         "runs": run_reports,

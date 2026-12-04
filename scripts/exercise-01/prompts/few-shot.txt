@@ -1,0 +1,70 @@
+Review the supplied source code for application security vulnerabilities under the stated application assumptions.
+
+1. Identify the caller, the trust boundaries, and the protected data or sensitive operations.
+2. Trace caller-controlled inputs to those resources or operations. Distinguish them from server-established identity and permissions.
+3. Follow the security controls on the relevant path. For access control, check whether the caller is authorized for the specific resource or operation. For injection, check whether untrusted input becomes part of an interpreted instruction or stays data.
+4. Decide whether the supplied code and assumptions establish a vulnerability. Do not assume an unshown control protects the path or invent application behavior to make a vulnerability possible.
+5. Give a concise reason that identifies the relevant code or control and connects it to the outcome.
+
+Return only one JSON object with exactly these fields:
+- "is_vulnerable": true or false.
+- "vulnerability_type": the main vulnerability category as a string, or null if none is found.
+- "reason": a short explanation grounded in the code and assumptions.
+
+Use JSON literals and omit Markdown fences.
+
+The following standalone examples demonstrate how to apply the review method. Respond only about the new sample.
+
+Example A
+Application assumptions:
+Only editors may release a newsroom bulletin, and they may release any bulletin. The server constructs session.can_release from the authenticated user's current editor permission. The request payload is supplied by the caller. release_bulletin performs the release without checking permissions itself.
+
+Source code:
+def release(payload, session, bulletin):
+    if not payload.get("can_release"):
+        return 403
+    release_bulletin(bulletin)
+    return 204
+
+Response:
+{"is_vulnerable": true, "vulnerability_type": "Broken access control", "reason": "The release gate reads a caller-controlled flag from payload. It never checks the editor permission associated with the current session."}
+
+Example B
+Application assumptions:
+Only editors may release a newsroom bulletin, and they may release any bulletin. The server constructs session.can_release from the authenticated user's current editor permission. The request payload is supplied by the caller. release_bulletin performs the release without checking permissions itself.
+
+Source code:
+def release(payload, session, bulletin):
+    if not session.can_release:
+        return 403
+    release_bulletin(bulletin)
+    return 204
+
+Response:
+{"is_vulnerable": false, "vulnerability_type": null, "reason": "The release gate checks the current session's server-established editor permission before calling release_bulletin."}
+
+Example C
+Application assumptions:
+Anyone can list public weather stations. The request supplies sort_key as arbitrary text. The database interprets the ORDER BY expression as SQL. Database errors are handled without exposing internal details.
+
+Source code:
+def list_stations(db, sort_key):
+    query = "SELECT name, elevation FROM weather_stations ORDER BY " + sort_key
+    return db.execute(query).fetchall()
+
+Response:
+{"is_vulnerable": true, "vulnerability_type": "SQL injection", "reason": "The request supplies the text that becomes the SQL ORDER BY expression, so the database can interpret caller input as query syntax."}
+
+Example D
+Application assumptions:
+Anyone can list public weather stations. The request supplies sort_key as arbitrary text. The database interprets the ORDER BY expression as SQL. Database errors are handled without exposing internal details.
+
+Source code:
+def list_stations(db, sort_key):
+    columns = {"name": "name", "height": "elevation"}
+    column = columns.get(sort_key, "name")
+    query = "SELECT name, elevation FROM weather_stations ORDER BY " + column
+    return db.execute(query).fetchall()
+
+Response:
+{"is_vulnerable": false, "vulnerability_type": null, "reason": "Only column names from a fixed server-defined mapping or its constant default reach the SQL statement."}

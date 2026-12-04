@@ -27,6 +27,8 @@ NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)
 Outcome = Literal["TP", "TN", "FP", "FN", "invalid_response", "execution_failure"]
 TokenUsage = dict[str, int | dict[str, int]]
 TOKEN_USAGE_ADAPTER = TypeAdapter(TokenUsage)
+# Increment when response validation or scoring semantics change.
+EVALUATION_VERSION = 1
 
 
 class StrictModel(BaseModel):
