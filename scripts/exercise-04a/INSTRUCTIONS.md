@@ -64,7 +64,7 @@ Model Context Protocol (MCP) standardizes discovery and invocation between a cli
 python -m unittest discover -s scripts/exercise-04a/tests -v
 ```
 
-The tests cover the reader, fake and stubbed model requests, dependency-pinned MCP stdio, and the default Exercise 08 tool scope. The older standalone file and directory helpers use path normalization without restricting callers to the repository. They remain as legacy examples. Exercise 08's default agent now reads only its dedicated clone and skills through virtual roots. Its intentionally vulnerable URL fetcher is preserved for isolated instructor review. See the [Exercise 08 instructions](../exercise-08/INSTRUCTIONS.md) and the [MCP dependency audit](MCP_DEPENDENCIES.md).
+The tests cover the reader, fake and stubbed model requests, dependency-pinned MCP stdio, and the legacy Exercise 08 clone-backed scope. Exercise 08's current workflow reuses the fixture reader with per-stage permissions and an in-memory harness backend. The older standalone file and directory helpers remain as legacy examples. The intentionally vulnerable URL fetcher is preserved for isolated instructor review. See the [Exercise 08 instructions](../exercise-08/INSTRUCTIONS.md) and the [MCP dependency audit](MCP_DEPENDENCIES.md).
 
 <details>
 <summary>Trainer notes</summary>
