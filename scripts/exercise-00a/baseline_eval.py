@@ -41,18 +41,30 @@ def build_messages(prompt: str, sample: Sample) -> list[tuple[str, str]]:
     ]
 
 
-def bedrock_invoker(
-    model_id: str, prompt: str, aws_configuration: dict[str, str | None] | None = None
-) -> InvokeModel:
-    """Build the function the evaluator calls once per sample."""
-    from botocore.config import Config
+def prepare_bedrock_environment(aws_configuration):
     from dotenv import load_dotenv
-    from langchain_aws import ChatBedrockConverse
 
     load_dotenv()
     if aws_configuration is not None:
         # Mirror Botocore's environment profile precedence without resolving credentials.
         aws_configuration["configured_profile"] = os.getenv("AWS_DEFAULT_PROFILE", os.getenv("AWS_PROFILE"))
+
+
+def create_bedrock_model(model_id, aws_configuration):
+    from botocore.config import Config
+    from langchain_aws import ChatBedrockConverse
+
+    model = ChatBedrockConverse(model_id=model_id, config=Config(**CLIENT_CONFIG), **INFERENCE)
+    if aws_configuration is not None:
+        aws_configuration["source_region"] = model.client.meta.region_name
+    return model
+
+
+def bedrock_invoker(
+    model_id: str, prompt: str, aws_configuration: dict[str, str | None] | None = None
+) -> InvokeModel:
+    """Build the function the evaluator calls once per sample."""
+    prepare_bedrock_environment(aws_configuration)
     model = None
 
     def invoke(sample: Sample) -> ModelResponse:
@@ -60,11 +72,7 @@ def bedrock_invoker(
         # Create the client on demand so setup errors appear as case failures.
         # Reuse the client for later calls. Each call still sends its own two messages.
         if model is None:
-            model = ChatBedrockConverse(
-                model_id=model_id, config=Config(**CLIENT_CONFIG), **INFERENCE
-            )
-            if aws_configuration is not None:
-                aws_configuration["source_region"] = model.client.meta.region_name
+            model = create_bedrock_model(model_id, aws_configuration)
         reply = model.invoke(build_messages(prompt, sample))
         if reply is None:
             return ModelResponse(text=None)
@@ -123,11 +131,17 @@ def save_report(output: Path, report: dict) -> None:
                 raise
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    make_invoker=None,
+    default_prompt: Path | None = None,
+    report_metadata: dict | None = None,
+) -> int:
     """Load the inputs, run the cases in dataset order, and save the results."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=default_prompt is None)
     parser.add_argument("--model", default=DEFAULT_MODEL, help="Bedrock model or inference profile ID")
-    parser.add_argument("--prompt", type=Path, default=EXERCISE_DIR / "prompts" / "baseline.txt")
+    parser.add_argument("--prompt", type=Path, default=default_prompt or EXERCISE_DIR / "prompts" / "baseline.txt")
     parser.add_argument("--runs", type=int, default=1, help="Number of passes through the dataset")
     parser.add_argument("--output", type=Path, help="New JSON result file")
     args = parser.parse_args(argv)
@@ -146,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         if output.exists():
             raise FileExistsError(f"Output file already exists: {output}")
         output.parent.mkdir(parents=True, exist_ok=True)
-        invoke = bedrock_invoker(args.model, prompt, aws_configuration=aws_configuration)
+        invoker_factory = bedrock_invoker if make_invoker is None else make_invoker
+        invoke = invoker_factory(args.model, prompt, aws_configuration=aws_configuration)
     except (OSError, ValueError, ImportError) as exc:
         parser.error(str(exc))
 
@@ -204,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Save the prompt and a fingerprint of the dataset so later runs can be compared.
     report = {
+        **(report_metadata or {}),
         "report_version": 1,
         "timestamp": timestamp.isoformat(),
         "model_id": args.model,
