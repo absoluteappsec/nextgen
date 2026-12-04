@@ -32,7 +32,11 @@ python scripts/exercise-01a/skill_eval.py skill --runs 1 --output scripts/exerci
 
 In C, DeepAgents 0.7.1 discovers the skill's name and description. The model can then request the body with `read_file`. This is **progressive disclosure**. A skill with supporting files can guide the model to read those files when they apply.
 
-Look at the terminal's discovery and complete-read counts, or open `skill_evidence` in the JSON report. Attempts follow the same order as the report's runs and their cases. A discovered name shows the harness produced metadata. A complete read shows that the tool returned every line of the methodology. Check the response's reason separately for how the model applied the instructions. A valid classification can occur even when the model never requests the body.
+Look at the terminal's discovery and complete-read counts, or open `skill_evidence` in the JSON report. To trace a case, match its position in the run to its attempt number. For a single run, the first case is attempt 1. Check three things in order.
+
+1. **Discovered.** The name appears in `discovered_skills` after the harness indexes the skill's metadata.
+2. **Read.** A value of `1` in `successful_skill_reads` means the tool returned every line of the methodology.
+3. **Applied.** Read the saved `reason` to see whether the answer cites the right control or missing check. A case can have a valid classification even when the model never requests the skill body.
 
 ## 3. Compare and change one step
 
@@ -41,11 +45,17 @@ python scripts/exercise-01/compare_results.py scripts/exercise-00a/results/ex01a
 python scripts/exercise-01/compare_results.py scripts/exercise-00a/results/ex01a-harness.json scripts/exercise-00a/results/ex01a-skill.json
 ```
 
-A versus B measures the effect of introducing the harness and its routing instruction. B versus C measures the effect of delivering the same methodology as a skill within that harness. Treat the comparison warning about execution configuration as expected. The benchmark holds model ID, inference settings, cases, schema, and scoring fixed. B and C expose the same tool for one read of the virtual skill path. Only C has a file at that path. Harness middleware, skill metadata, instruction placement, and the extra model turn a skill read can require all affect the comparison. On the final turn after a read, the pinned Bedrock adapter converts tool history to text when the tool is no longer offered. This can produce a warning in the terminal. The graph caps each attempt at three model turns. Internal recovery may issue additional provider calls. Report token totals use completed turns when the provider reports usage for every turn. The evidence log keeps the available usage from individual completed turns, including when a later turn fails.
+A versus B measures the effect of introducing the harness and its routing instruction. B versus C measures the effect of delivering the same methodology as a skill within that harness. The benchmark holds model ID, inference settings, cases, schema, and scoring fixed. B and C expose the same read tool. Only C has a file at the allowed path. Skill metadata, where the instructions appear, and the extra turn for a read can affect the results.
 
-Compare successful-and-correct rates, missed vulnerabilities, false alarms, and token counts. Inspect any invalid outputs and execution failures before attributing a difference to a skill. A skill can improve, worsen, or preserve the results. Packaging makes a methodology reusable. Measure accuracy separately on the cases you care about.
+Start with **Successful and correct** (correct answers out of all attempts) and **Classification coverage** (valid answers out of all attempts). Then check which vulnerable cases were missed, which non-vulnerable cases were flagged, and how token usage changed. A skill can improve, worsen, or preserve results. Packaging makes a methodology reusable. Measure accuracy on the cases you care about.
 
-Copy the `security-code-review` folder into `scripts/exercise-00a/results/ex01a-edit/` so the copied directory is named `security-code-review`. In its `SKILL.md`, change one review step and predict how it might affect a result. Keep the output contract and other settings fixed. Then compare the edited skill with C.
+- **Execution configurations differ** is expected in the comparison output. The comparer reports that A, B, and C intentionally deliver the instructions differently.
+- **Converting to text format** can appear after a skill read. The pinned Bedrock adapter converts the prior tool result to text for the turn where the model gives its answer.
+- **Invalid response** includes a truncated or malformed answer. **Execution failure** means the call or harness raised an error. If a run produces zero valid classifications, the runner still saves the report and exits with status 1. Use the report to find out what happened.
+
+The graph limits each attempt to three model turns. Internal recovery may issue additional provider calls. Token totals use completed turns when usage is reported for every turn. The evidence log keeps available usage from individual completed turns, including when a later turn fails.
+
+Copy the [security-code-review folder](skills/security-code-review/) to `scripts/exercise-00a/results/ex01a-edit/security-code-review/`. Keep the folder name and frontmatter name matched. In the copied `SKILL.md`, change one review step and predict what might change in the results. Keep the other settings fixed. Then compare the edited skill with C.
 
 ```console
 python scripts/exercise-01a/skill_eval.py skill --skill-dir scripts/exercise-00a/results/ex01a-edit/security-code-review --runs 1 --output scripts/exercise-00a/results/ex01a-edited.json
@@ -65,3 +75,24 @@ python -m unittest discover -s scripts/exercise-01a/tests -v
 ```
 
 [Agent Skills specification](https://agentskills.io/specification)
+
+## Trainer notes
+
+<details>
+<summary>Facilitation plan and live benchmark</summary>
+
+Spend about three minutes comparing the prompt to the skill, five minutes launching A/B/C and tracing one case, five minutes discussing the comparison, and five minutes editing one review step and comparing it with C. Let students make a prediction before showing the reference results. Save the catalog and browser-evidence walkthrough for optional exploration.
+
+In one live Nova Micro run, each mode attempted all six cases once. All three modes finished without execution failures.
+
+| Mode | Successful and correct | Accuracy on classified cases | Invalid responses | Tokens |
+| --- | ---: | ---: | ---: | ---: |
+| A · Direct | 5/6 | 5/6 (83.3%) | 0 | 2,309 |
+| B · Harness | 3/6 | 3/4 (75.0%) | 2 | 7,559 |
+| C · Skill | 3/6 | 3/5 (60.0%) | 1 | 10,700 |
+
+1. **Compare the denominators.** B and C tied on correct answers across all attempts. C produced one more valid answer. Ask students why its accuracy among classified cases was lower and which measure they would report to a reviewer.
+2. **Separate discovery, reading, and reasoning.** In this run the skill was discovered on six attempts and the read tool succeeded on five. Ask students to trace one of their own C attempts and identify what each piece of evidence establishes. In the reference run, C called the profile ownership flaw broken access control where A and B called it SQL injection. Ask the class to check the code and assumptions before giving credit for the explanation.
+3. **Discuss cost and experimental limits.** C used about 1.4 times the tokens of B in this run. Have students identify which attempts included a read and compare their token usage. Ask whether that cost changes how they would package or use the methodology. One pass on six cases gives an example for discussion. Use equal repetitions and independently labeled cases before drawing a broader conclusion.
+
+</details>
