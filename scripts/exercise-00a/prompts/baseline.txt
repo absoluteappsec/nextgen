@@ -1,0 +1,8 @@
+Review the source code for application security vulnerabilities under the stated application assumptions.
+
+Return only one JSON object with exactly these fields:
+- "is_vulnerable": true or false.
+- "vulnerability_type": the main vulnerability category as a string, or null if none is found.
+- "reason": a short explanation grounded in the code and assumptions.
+
+Use JSON literals and omit Markdown fences.

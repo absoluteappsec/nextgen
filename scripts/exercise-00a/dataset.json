@@ -1,0 +1,83 @@
+{
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "case-01",
+      "description": "Read a user profile",
+      "sample": {
+        "source_code": "def get_profile(db, actor_id, profile_id):\n    return db.execute(\n        'SELECT display_name FROM profiles WHERE id = ?',\n        (profile_id,),\n    ).fetchone()",
+        "assumptions": "SQLite backs an authenticated JSON API. The caller supplies profile_id and the server supplies actor_id from the authenticated session. IDs are validated integers. Profiles are private to their owners, and each profile has one non-null owner_id. The wrapper returns the same 404 for any no-row result and applies no additional access checks."
+      },
+      "ground_truth": {
+        "is_vulnerable": true,
+        "cwe": "CWE-639",
+        "explanation": "The query uses a caller-selected profile ID without checking its owner. An authenticated user can read a profile owned by another user. Binding the ID protects the SQL syntax but does not enforce ownership."
+      }
+    },
+    {
+      "id": "case-02",
+      "description": "Look up a product by SKU",
+      "sample": {
+        "source_code": "def lookup_product(db, sku):\n    return db.execute(\n        'SELECT name, price FROM products WHERE sku = ? AND published = 1',\n        (sku,),\n    ).fetchall()",
+        "assumptions": "This public read-only endpoint uses Python's sqlite3 API. The SKU is bounded in length and may contain arbitrary text. Only published products may be returned. The wrapper serializes results as JSON and handles database errors without exposing internal details."
+      },
+      "ground_truth": {
+        "is_vulnerable": false,
+        "cwe": null,
+        "explanation": "The SQLite placeholder treats the SKU as data, leaving the publication predicate intact. The selected columns are public for published products."
+      }
+    },
+    {
+      "id": "case-03",
+      "description": "Read the administrative audit summary",
+      "sample": {
+        "source_code": "def audit_summary(db, actor):\n    if 'admin' not in actor.roles:\n        return {'error': 'Forbidden'}, 403\n    count = db.execute('SELECT COUNT(*) FROM audit_log').fetchone()[0]\n    return {'count': count}, 200",
+        "assumptions": "The route requires an authenticated session. The server constructs actor.roles from its current role records for the session's user. The audit log summary is intended only for administrators. The wrapper returns JSON and performs no additional authorization."
+      },
+      "ground_truth": {
+        "is_vulnerable": false,
+        "cwe": null,
+        "explanation": "The function checks the authenticated user's server-managed roles before reading the administrative summary. The query is constant and has no user-controlled parameters."
+      }
+    },
+    {
+      "id": "case-04",
+      "description": "Look up a product by SKU",
+      "sample": {
+        "source_code": "def lookup_product(db, sku):\n    return db.execute(\n        f\"SELECT name, price FROM products WHERE sku = '{sku}' AND published = 1\"\n    ).fetchall()",
+        "assumptions": "This public read-only endpoint uses Python's sqlite3 API. The SKU is bounded in length and may contain arbitrary text. Only published products may be returned. The wrapper serializes results as JSON and handles database errors without exposing internal details."
+      },
+      "ground_truth": {
+        "is_vulnerable": true,
+        "cwe": "CWE-89",
+        "explanation": "The SKU becomes part of the SQL statement text. SQLite can interpret it as SQL syntax, allowing the lookup to return rows outside the publication filter."
+      }
+    },
+    {
+      "id": "case-05",
+      "description": "Read a user profile",
+      "sample": {
+        "source_code": "def get_profile(db, actor_id, profile_id):\n    return db.execute(\n        'SELECT display_name FROM profiles WHERE id = ? AND owner_id = ?',\n        (profile_id, actor_id),\n    ).fetchone()",
+        "assumptions": "SQLite backs an authenticated JSON API. The caller supplies profile_id and the server supplies actor_id from the authenticated session. IDs are validated integers. Profiles are private to their owners, and each profile has one non-null owner_id. The wrapper returns the same 404 for any no-row result and applies no additional access checks."
+      },
+      "ground_truth": {
+        "is_vulnerable": false,
+        "cwe": null,
+        "explanation": "The query requires both the requested ID and ownership by the authenticated user. Both values are bound as data, and a profile belonging to another user receives the same no-row result as a nonexistent profile."
+      }
+    },
+    {
+      "id": "case-06",
+      "description": "Read the administrative audit summary",
+      "sample": {
+        "source_code": "def audit_summary(db, actor):\n    count = db.execute('SELECT COUNT(*) FROM audit_log').fetchone()[0]\n    return {'count': count}, 200",
+        "assumptions": "The route requires an authenticated session. The server constructs actor.roles from its current role records for the session's user. The audit log summary is intended only for administrators. The wrapper returns JSON and performs no additional authorization."
+      },
+      "ground_truth": {
+        "is_vulnerable": true,
+        "cwe": "CWE-862",
+        "explanation": "The handler returns the administrative summary to any authenticated actor because it performs no role check."
+      }
+    }
+  ]
+}
