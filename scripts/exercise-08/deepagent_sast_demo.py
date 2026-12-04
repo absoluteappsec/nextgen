@@ -1,12 +1,10 @@
-from deepagents import create_deep_agent
-from deepagents.backends import FilesystemBackend
 from langchain_aws import ChatBedrockConverse
 from langchain_core.runnables import RunnableLambda
-from fetch_url_tool import FetchURLTool
 from dotenv import load_dotenv
 import os
 import git
 
+from sast_scope import create_review_agent, local_source_backend
 
 load_dotenv()
 
@@ -30,11 +28,9 @@ llm = ChatBedrockConverse(
     temperature=0.6,
 )
 
-# Backend for local filesystem access - points to the repo directory
-filesystem_backend = FilesystemBackend(root_dir=repo_path, virtual_mode=False)
-
 # Skills setup — loaded into each agent's context as domain expertise
 skills_dir = os.path.join(SCRIPT_DIR, "skills")
+filesystem_backend = local_source_backend(repo_path, skills_dir)
 
 print(f"Repo path: {repo_path}")
 print(f"Skills directory: {skills_dir}")
@@ -235,13 +231,7 @@ Be ruthless about false positives. A finding with no realistic exploit path is n
 # Step Factory (follows audit.py LCEL pattern)
 # ------------------------------------------------------------------------------
 def new_step(name: str, system_prompt: str):
-    agent = create_deep_agent(
-        model=llm,
-        tools=[FetchURLTool()],
-        backend=filesystem_backend,
-        system_prompt=system_prompt,
-        skills=[skills_dir],
-    )
+    agent = create_review_agent(llm, system_prompt, filesystem_backend)
 
     def _run_step(input_text: str) -> str:
         print(f"\n[{name.upper()} STEP INPUT]\n", input_text)
