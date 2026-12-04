@@ -1,4 +1,8 @@
-"""Run the introductory AppSec baseline against Amazon Bedrock."""
+"""Run the introductory AppSec baseline against Amazon Bedrock.
+
+Follow main() to see how a dataset becomes a report. The Bedrock function
+gets a response, and evaluation.py validates it and calculates the score.
+"""
 
 import argparse
 import errno
@@ -21,12 +25,14 @@ from evaluation import (
 )
 
 EXERCISE_DIR = Path(__file__).resolve().parent
+# Reuse Exercise 22's low-cost profile and cap output for these short answers.
 DEFAULT_MODEL = "us.amazon.nova-micro-v1:0"
 INFERENCE = {"temperature": 0.0, "max_tokens": 256}
 CLIENT_CONFIG = {"connect_timeout": 5, "read_timeout": 30, "retries": {"total_max_attempts": 1}}
 
 
 def build_messages(prompt: str, sample: Sample) -> list[tuple[str, str]]:
+    """Send only the code and assumptions from the dataset case."""
     return [
         ("system", prompt),
         ("human", f"Application assumptions:\n{sample.assumptions}\n\nSource code:\n{sample.source_code}"),
@@ -34,6 +40,7 @@ def build_messages(prompt: str, sample: Sample) -> list[tuple[str, str]]:
 
 
 def bedrock_invoker(model_id: str, prompt: str) -> InvokeModel:
+    """Build the function the evaluator calls once per sample."""
     from botocore.config import Config
     from dotenv import load_dotenv
     from langchain_aws import ChatBedrockConverse
@@ -43,6 +50,8 @@ def bedrock_invoker(model_id: str, prompt: str) -> InvokeModel:
 
     def invoke(sample: Sample) -> ModelResponse:
         nonlocal model
+        # Create the client on demand so setup errors appear as case failures.
+        # Reuse the client for later calls. Each call still sends its own two messages.
         if model is None:
             model = ChatBedrockConverse(
                 model_id=model_id, config=Config(**CLIENT_CONFIG), **INFERENCE
@@ -106,6 +115,7 @@ def save_report(output: Path, report: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Load the inputs, run the cases in dataset order, and save the results."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default=DEFAULT_MODEL, help="Bedrock model or inference profile ID")
     parser.add_argument("--prompt", type=Path, default=EXERCISE_DIR / "prompts" / "baseline.txt")
@@ -138,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nRun {number}/{args.runs}", flush=True)
         run_started = perf_counter()
         results = []
+        # Keep the case order fixed so students can compare the same inputs across runs.
         for case in dataset.cases:
             result = evaluate_case(case, invoke)
             results.append(result)
@@ -167,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         })
 
     elapsed = perf_counter() - started
+    # Pool individual attempts so the aggregate uses the full count of attempted cases.
     aggregate = calculate_metrics([result for run in runs for result in run])
     consistency = classification_consistency(runs)
     if consistency:
@@ -180,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"| {', '.join(case['outcomes'])}"
             )
 
+    # Save the prompt and a fingerprint of the dataset so later runs can be compared.
     report = {
         "report_version": 1,
         "timestamp": timestamp.isoformat(),

@@ -26,6 +26,13 @@ The default US Nova Micro inference profile accepts requests from `us-east-1`, `
 
 3. Open the saved JSON and find the prediction, ground truth, outcome, and time for each case. Review any failed or invalid responses alongside incorrect predictions. When both runs return the same label, compare their explanations and categories too.
 
+## Follow one case through the code
+
+1. Pick a case in `dataset.json`. Find its `sample` and `ground_truth` fields.
+2. In `baseline_eval.py`, start with `main()` and follow the call to `evaluate_case()`. Inside that function, `invoke(case.sample)` sends the sample to the model. `build_messages()` shows the exact inputs to the request.
+3. In `evaluation.py`, follow `validate_response()` and `classify()`. If a vulnerable case gets a valid `false` prediction, it becomes an FN. If the response leaves out `is_vulnerable`, it becomes an invalid response and reduces coverage.
+4. Find the case in your saved report and look at how `calculate_metrics()` uses its outcome. Read `save_report()` later if you're curious about how the file gets written.
+
 ## Read the results
 
 **Ground truth** is the reviewed expected answer for a code sample under its stated application assumptions. This dataset includes matched pairs with and without an effective security control. The model receives the code and assumptions. The evaluator compares the model's binary answer to the expected label afterward.

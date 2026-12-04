@@ -1,4 +1,8 @@
-"""Provider-independent inputs, response validation, and binary scoring."""
+"""Provider-independent inputs, response validation, and binary scoring.
+
+Start with evaluate_case() for one attempt and calculate_metrics() for a
+group of attempts. The same functions work with Bedrock and test doubles.
+"""
 
 import json
 from collections import Counter
@@ -26,10 +30,13 @@ TOKEN_USAGE_ADAPTER = TypeAdapter(TokenUsage)
 
 
 class StrictModel(BaseModel):
+    # Require the declared types and reject unexpected fields.
+    # In particular, the JSON string "false" cannot stand in for a boolean.
     model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
 
 
 class Sample(StrictModel):
+    """The code and application assumptions the model can see."""
     source_code: str
     assumptions: NonBlank
 
@@ -42,6 +49,7 @@ class Sample(StrictModel):
 
 
 class GroundTruth(StrictModel):
+    """The reviewed answer and explanation used locally by the evaluator."""
     is_vulnerable: bool
     cwe: Annotated[str, StringConstraints(pattern=r"^CWE-[1-9][0-9]*$")] | None
     explanation: NonBlank
@@ -72,6 +80,7 @@ class Dataset(StrictModel):
 
 
 class Prediction(StrictModel):
+    """The model's answer after its JSON and field types have been checked."""
     is_vulnerable: bool
     vulnerability_type: NonBlank | None
     reason: NonBlank
@@ -85,11 +94,13 @@ class Prediction(StrictModel):
 
 @dataclass(frozen=True)
 class ModelResponse:
+    """Raw model text and optional diagnostics from a provider or test double."""
     text: str | None
     token_usage: TokenUsage | None = None
     stop_reason: str | None = None
 
 
+# An adapter receives only the Sample. Ground truth stays with the evaluator.
 InvokeModel = Callable[[Sample], ModelResponse | None]
 
 
@@ -115,6 +126,7 @@ def unique_json_object(fields: list[tuple[str, object]]) -> dict:
 
 
 def validate_response(response: ModelResponse | None) -> Prediction:
+    """Reject incomplete or ambiguous output before reading the binary answer."""
     if response is None or not isinstance(response.text, str) or not response.text.strip():
         raise ValueError("Model returned no text")
     if response.stop_reason is not None and not isinstance(response.stop_reason, str):
@@ -125,12 +137,14 @@ def validate_response(response: ModelResponse | None) -> Prediction:
 
 
 def classify(predicted: bool, expected: bool) -> Outcome:
+    """Score the two booleans. Here, positive means vulnerable."""
     if predicted:
         return "TP" if expected else "FP"
     return "FN" if expected else "TN"
 
 
 def evaluate_case(case: Case, invoke: InvokeModel) -> CaseResult:
+    """Call the model, validate its output, and compare its label to ground truth."""
     started = perf_counter()
     prediction = None
     error = None
@@ -150,6 +164,7 @@ def evaluate_case(case: Case, invoke: InvokeModel) -> CaseResult:
             if isinstance(provider_code, str):
                 error["provider_code"] = provider_code
     else:
+        # A call can succeed while returning an unusable answer. Record that separately.
         if not isinstance(response, ModelResponse):
             response = None
         try:
@@ -158,6 +173,7 @@ def evaluate_case(case: Case, invoke: InvokeModel) -> CaseResult:
             outcome = "invalid_response"
             error = {"type": type(exc).__name__, "message": str(exc)}
         else:
+            # The category and reason are saved for inspection. Only the label is scored.
             outcome = classify(prediction.is_vulnerable, case.ground_truth.is_vulnerable)
 
         if response is not None:
@@ -183,6 +199,7 @@ def evaluate_case(case: Case, invoke: InvokeModel) -> CaseResult:
 
 
 def rate(numerator: int, denominator: int) -> dict:
+    """Keep the counts visible and represent an undefined rate as None."""
     return {
         "numerator": numerator,
         "denominator": denominator,
@@ -191,9 +208,11 @@ def rate(numerator: int, denominator: int) -> dict:
 
 
 def calculate_metrics(results: Sequence[CaseResult]) -> dict:
+    """Calculate confusion-matrix metrics and coverage from the recorded outcomes."""
     counts = Counter(result.outcome for result in results)
     tp, tn, fp, fn = (counts[outcome] for outcome in ("TP", "TN", "FP", "FN"))
     valid = tp + tn + fp + fn
+    # Coverage and successful-and-correct use all attempts, including invalid and failed calls.
     attempted = len(results)
     return {
         "attempted_cases": attempted,
@@ -222,6 +241,7 @@ def classification_consistency(runs: Sequence[Sequence[CaseResult]]) -> list[dic
         raise ValueError("Repeated runs must use the same cases in the same order")
 
     consistency = []
+    # Each group contains one case's result from every run, in run order.
     for results in zip(*runs, strict=True):
         classifications = [
             result.prediction.is_vulnerable if result.prediction else None
