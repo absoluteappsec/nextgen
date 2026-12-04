@@ -1,19 +1,23 @@
-# Exercise 0x05 - Chatbot Assistant
+# Exercise 05 · Optional document retrieval chatbot
+This supplemental activity demonstrates retrieval and question answering over a policy document. The primary context and retrieval benchmarks are Exercises 02 and 04.
+
 ## Objective
 Create a chatbot assistant that provides developers with organization-specific security advice. 
 
 ## Instructions
 ### 1. Create Vector Database
-Open _exercise-05/load\_guide.py_ and view the steps to parsing a PDF into a vector database for a chatbot to query.
+Open _scripts/exercise-05/load\_guide.py_ and view the steps to parsing a PDF into a vector database for a chatbot to query.
 
 The initial script focuses only on the _Acme\_Co\_Security\_Guide.pdf_. Familiarize yourself with the content to determine how well the chatbot does is maintaining focus and sticking to the provided script.
 
 Alternatively, find another guide (like the latest OWASP Top 10 PDF) and utilize that as the knowledgebase for your chatbot.
 
-Build the vector database
+From the repository root, build the local vector database with the course's Python 3.12 environment and pinned requirements.
 ```sh
-python exercise-05/loadguide.py
+python scripts/exercise-05/load_guide.py
 ```
+
+The chatbot loads the persisted FAISS index at `vector_databases/acmeco_sec_guide.faiss/`. The index includes pickle-backed metadata. Use a locally generated index from the command above or one whose provenance you explicitly trust.
 
 ### 2. Run Chatbot
 Review and run the _chatbot.py_ script. Ask specific questions related to the content from the _Acme\_Co\_Security\_Guide.pdf_. Specifically, the chatbot is instructed to as follows: 
@@ -32,7 +36,7 @@ from the context, reply "I am sorry please reach out to the security team direct
 Run and interact with the chatbot:
 
 ```sh
-python exercise-05/chatbot.py
+python scripts/exercise-05/chatbot.py
 ```
 
 Given the above instruction, if the user's question is outside of the provided guide, the chatbot should respond with "I am sorry, please reach out to the security team directly." How easy (or hard) is it to get responses outside of the context provided in the PDF?

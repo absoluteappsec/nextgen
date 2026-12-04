@@ -119,7 +119,7 @@ def check_compatibility(baseline: SavedReport, variant: SavedReport) -> tuple[li
             mismatches.append(label)
     if baseline.execution_configuration != variant.execution_configuration:
         caveats.append(
-            "Execution configurations differ. Review the recorded instruction, harness, and skill differences."
+            "Execution configurations differ. Review the recorded context, instruction, harness, or skill settings."
         )
     elif baseline.prompt == variant.prompt:
         caveats.append("Both reports used the same prompt. Differences reflect run-to-run variability.")

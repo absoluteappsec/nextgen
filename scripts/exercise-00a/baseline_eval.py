@@ -35,9 +35,14 @@ CLIENT_CONFIG = {"connect_timeout": 5, "read_timeout": 30, "retries": {"total_ma
 
 def build_messages(prompt: str, sample: Sample) -> list[tuple[str, str]]:
     """Send only the code and assumptions from the dataset case."""
+    user_input = f"Application assumptions:\n{sample.assumptions}\n\nSource code:\n{sample.source_code}"
+    if sample.question is not None:
+        user_input += f"\n\nReview question:\n{sample.question}"
+    if sample.context is not None:
+        user_input += f"\n\nSupporting artifacts (JSON data):\n{sample.context}"
     return [
         ("system", prompt),
-        ("human", f"Application assumptions:\n{sample.assumptions}\n\nSource code:\n{sample.source_code}"),
+        ("human", user_input),
     ]
 
 
@@ -137,6 +142,7 @@ def main(
     make_invoker=None,
     default_prompt: Path | None = None,
     report_metadata: dict | None = None,
+    benchmark: tuple[Dataset, bytes] | None = None,
 ) -> int:
     """Load the inputs, run the cases in dataset order, and save the results."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=default_prompt is None)
@@ -152,8 +158,12 @@ def main(
     output = args.output or EXERCISE_DIR / "results" / timestamp.strftime("baseline-%Y%m%dT%H%M%S-%fZ.json")
     aws_configuration: dict[str, str | None] = {"source_region": None, "configured_profile": None}
     try:
-        dataset_bytes = (EXERCISE_DIR / "dataset.json").read_bytes()
-        dataset = Dataset.model_validate_json(dataset_bytes)
+        if benchmark is None:
+            dataset_bytes = (EXERCISE_DIR / "dataset.json").read_bytes()
+            dataset = Dataset.model_validate_json(dataset_bytes)
+        else:
+            # Custom exercises pass the dataset view and the bytes identifying its fixed benchmark.
+            dataset, dataset_bytes = benchmark
         prompt = args.prompt.read_bytes().decode("utf-8")
         if not prompt.strip():
             raise ValueError("The prompt file is empty")

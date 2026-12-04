@@ -41,6 +41,8 @@ class Sample(StrictModel):
     """The code and application assumptions the model can see."""
     source_code: str
     assumptions: NonBlank
+    question: NonBlank | None = None
+    context: NonBlank | None = None
 
     @field_validator("source_code")
     @classmethod
@@ -145,6 +147,17 @@ def classify(predicted: bool, expected: bool) -> Outcome:
     return "FN" if expected else "TN"
 
 
+def execution_error_details(exc: Exception) -> dict[str, str]:
+    """Preserve the error type and provider code without logging credential details."""
+    details = {"type": type(exc).__name__}
+    provider_response = getattr(exc, "response", None)
+    if isinstance(provider_response, dict):
+        provider_error = provider_response.get("Error")
+        if isinstance(provider_error, dict) and isinstance(provider_error.get("Code"), str):
+            details["provider_code"] = provider_error["Code"]
+    return details
+
+
 def evaluate_case(case: Case, invoke: InvokeModel) -> CaseResult:
     """Call the model, validate its output, and compare its label to ground truth."""
     started = perf_counter()
@@ -158,13 +171,7 @@ def evaluate_case(case: Case, invoke: InvokeModel) -> CaseResult:
         response = invoke(case.sample)
     except Exception as exc:
         outcome = "execution_failure"
-        # Preserve the error type and provider code without dumping credential details.
-        error = {"type": type(exc).__name__}
-        provider_response = getattr(exc, "response", None)
-        if isinstance(provider_response, dict):
-            provider_code = provider_response.get("Error", {}).get("Code")
-            if isinstance(provider_code, str):
-                error["provider_code"] = provider_code
+        error = execution_error_details(exc)
     else:
         # A call can succeed while returning an unusable answer. Record that separately.
         if not isinstance(response, ModelResponse):
