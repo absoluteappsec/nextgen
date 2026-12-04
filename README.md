@@ -27,6 +27,8 @@ pip install -r requirements.txt
 python scripts/exercise-00/chatbot.py
 ```
 
+After checking your setup, run Exercise 00a to establish a security analysis baseline you can reuse throughout the course. [Exercise 00a instructions](scripts/exercise-00a/INSTRUCTIONS.md)
+
 ### Errors
 
 If you see an error about OpenMP runtime, set the following:
