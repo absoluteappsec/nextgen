@@ -65,7 +65,7 @@ class MCPFixtureTest(unittest.TestCase):
             result = agent.invoke({"messages": [("human", "Review fixture.py.")]})
             self.assertEqual(result["messages"][-1].text, "Fixture review.")
             self.assertIn("read_file", llm.offered)
-            self.assertTrue(set(llm.offered) <= {"ls", "read_file", "glob", "grep", "task"})
+            self.assertLessEqual(set(llm.offered), {"ls", "read_file", "glob", "grep", "task"})
 
 
 if __name__ == "__main__":

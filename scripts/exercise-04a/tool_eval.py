@@ -1,7 +1,6 @@
 """Compare snippet, curated context, and a bounded source tool."""
 
 import argparse
-import json
 
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import ValidationError
