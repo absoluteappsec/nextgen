@@ -5,7 +5,7 @@ These are optional walkthroughs. Use one applicable methodology and agree on an 
 | Skill | Purpose | Supporting resources |
 | --- | --- | --- |
 | [Security code review](skills/security-code-review/SKILL.md) | Classify supplied code with evidence. General static methodology for Exercise 01a. | The [Exercise 01 prompt](../exercise-01/prompts/task-specific.txt) is its source. |
-| [Broken access control](../exercise-08/skills/broken-access-control/SKILL.md) | Review Django authentication, ownership, and object-level access. | Inline patterns, checklist, and references. Treat unpredictable IDs as an additional defense. Check authorization on each request. |
+| [Broken access control](../exercise-08/skills/broken-access-control/SKILL.md) | Review Django authentication, ownership, and object-level access. | Concise review checklist and a linked [Django authorization instructor reference](../exercise-08/DJANGO_AUTHORIZATION_REFERENCE.md) with worked examples. |
 | [OWASP Top 10](../extras/exercise-23/skills/owasp-top10/SKILL.md) | Guide a broad review using the 2021 categories. | Inline category guidance. The edition is part of the methodology. |
 | [Django security](../extras/exercise-23/skills/django-security/SKILL.md) | Check Django-specific mechanisms and configuration. | Inline examples and guidance. Verify that any claimed framework control applies to the path in the code. |
 | [Security reporting](../extras/exercise-23/skills/security-report/SKILL.md) | Turn supported findings into a structured report. | Inline JSON format, severity guidance, and quality checks. Use only after gathering evidence. |
