@@ -65,7 +65,9 @@ def scripted_reports():
             dataset={"version": dataset.version, "sha256": sha256(raw).hexdigest()},
             runs=[{"cases": rows}], execution_seconds=sum(row.execution_seconds for row in rows),
         ))
-    return *reports, Gates.model_validate(script.model_dump(include=set(Gates.model_fields)))
+    baseline, variant = reports
+    gates = Gates.model_validate(script.model_dump(include=set(Gates.model_fields)))
+    return baseline, variant, gates
 
 
 def end_to_end_recall(rows):

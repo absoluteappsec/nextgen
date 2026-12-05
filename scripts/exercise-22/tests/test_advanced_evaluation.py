@@ -126,7 +126,7 @@ class AdvancedEvaluationTests(unittest.TestCase):
         self.assertEqual(events["case-06"], ["new_detection"])
         self.assertFalse(report["acceptance"]["passed"])
         self.assertTrue(all(check["passed"] for check in report["acceptance"]["checks"][1:]))
-        self.assertTrue(compare_reports(after, before)["case_events"][1]["events"] == ["new_false_positive"])
+        self.assertEqual(compare_reports(after, before)["case_events"][1]["events"], ["new_false_positive"])
         with self.assertRaisesRegex(ValueError, "labeled vulnerable"):
             compare_reports(before, after, Gates(required_vulnerable_cases=["case-03"]))
 

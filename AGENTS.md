@@ -10,6 +10,8 @@ Use [.github/pull_request_template.md](.github/pull_request_template.md) when dr
 
 ## Classroom model choices
 
-- Treat each exercise's default model and inference profile as deliberate. Preserve them when modifying an exercise unless the model is unavailable, the task changes, or a comparison supports a better choice. Keep the model fixed when students are comparing prompts, evidence, or workflows.
-- For new models or defaults, compare candidates on the exercise's own fixtures under matching conditions. Choose the lowest-cost option that reliably meets the teaching objective. Check the quality and validity of its answers, latency, and access from the course's Bedrock region.
-- Estimate usage for a typical class of 30–40 students. Account for calls per run, likely repetitions, measured token usage when available, and students starting together. Record the rationale, comparison results, and unverified assumptions in the PR or instructor notes.
+When you create or modify a course exercise, apply these instructions:
+
+- Preserve the exercise's selected default model and Bedrock inference profile through refactors, prompt changes, and shared helper migrations. Change the default only when the user asks, the current choice is unavailable, or a task-specific comparison supports the change. Keep the model fixed when the lesson compares prompts, evidence sources, or workflows.
+- When selecting a model for a new exercise or proposing a replacement, test candidates on the exercise's own fixtures under matching conditions. Choose the lowest-cost candidate that reliably meets the teaching objective. Check answer quality, valid output rate, latency, and access from the course's Bedrock region.
+- Estimate usage for a typical class of 30–40 students. Include calls per run, likely repetitions, measured token usage when available, and students starting together. Record the chosen model and profile, the rationale, and any unverified assumptions in the PR or instructor notes.

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
@@ -197,7 +198,9 @@ def main(argv=None):
         with tracing_context(enabled=False):
             return dispatch(args)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        parser.error(str(exc))
+        parser.print_usage(sys.stderr)
+        print(f"{parser.prog}: error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
