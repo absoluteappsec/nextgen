@@ -1,0 +1,23 @@
+{
+  "version": "ex22-development-1.0",
+  "cases": [
+    {
+      "id": "legacy-deactivate-user",
+      "description": "Deactivate a user",
+      "sample": {
+        "source_code": "@login_required\n@user_passes_test(can_create_project)\ndef update_user_active(request):\n    user_id = request.POST.get('user_id')\n    User.objects.filter(id=user_id).update(is_active=False)",
+        "assumptions": "Assess object authorization only. The wrapper accepts CSRF-protected POSTs, validates user_id as an integer and supplies a trusted authenticated session. can_create_project is a project capability held by ordinary users and grants no authority to deactivate users. No later check restricts the selected account."
+      },
+      "ground_truth": {"is_vulnerable": true, "cwe": "CWE-639", "explanation": "The project capability gate does not authorize account deactivation. The caller controls the ID used by a global update without a target-object check."}
+    },
+    {
+      "id": "legacy-current-profile",
+      "description": "Return the caller's profile",
+      "sample": {
+        "source_code": "def get_user_profile(request):\n    user = request.user\n    if user.is_authenticated:\n        profile = UserProfile.objects.get(user=user)\n        return JsonResponse({'profile': profile.to_dict()})\n    return JsonResponse({'error': 'Not authenticated'}, status=401)",
+        "assumptions": "Assess profile access control only. The session middleware supplies request.user. The ORM uses an exact user match. to_dict returns only the profile fields approved for that profile's owner, and no shared cache stores this response."
+      },
+      "ground_truth": {"is_vulnerable": false, "cwe": null, "explanation": "The authenticated server identity selects the profile, and only fields authorized for the owner are serialized."}
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import warnings
+from pathlib import Path
 warnings.filterwarnings("ignore", message=".*langchain-community.*")
 from deepagents import create_deep_agent
 from langchain_aws import ChatBedrockConverse
@@ -31,9 +32,9 @@ class CustomSearchTool(BaseTool):
         self, query: str, run_manager: Optional[CallbackManagerForToolRun] = None
     ) -> str:
         """Use the tool."""
-        faiss_db_path = "../vector_databases/vtm_faiss"
+        faiss_db_path = Path(__file__).resolve().parents[3] / "vector_databases/vtm_code.faiss"
         db = FAISS.load_local(
-            faiss_db_path,
+            str(faiss_db_path),
             BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0"),
             allow_dangerous_deserialization=True,
         )
@@ -76,7 +77,7 @@ system_prompt = """You are an agent designed to analyze Python code for potentia
 You have access to a vector database tool to search for code-related information. Use it to understand how custom functions handle authorization.
 
 ### Output Format
-Your final response must be in JSON format, containing the following fields:
+Return exactly one JSON object without Markdown or other text, containing:
 - `is_insecure`: (bool) Whether the code is considered insecure.
 - `reason`: (str) The reason the code is considered insecure or secure.
 """

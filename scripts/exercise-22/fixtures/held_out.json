@@ -1,0 +1,32 @@
+{
+  "version": "ex22-held-out-1.0",
+  "cases": [
+    {
+      "id": "shared-summary-cache",
+      "description": "Serve a team summary from cache",
+      "sample": {
+        "source_code": "def team_summary(request):\n    team = request.session.team\n    cached = shared_cache.get('summary')\n    if cached is not None:\n        return cached\n    result = build_summary(team.id)\n    shared_cache.set('summary', result, ttl=120)\n    return result",
+        "assumptions": "Assess cross-team confidentiality. Server sessions establish team membership. build_summary restricts its query to the given team and returns private names and totals. The cache is shared by all teams and no other layer rewrites its keys."
+      },
+      "ground_truth": {"is_vulnerable": true, "cwe": "CWE-524", "explanation": "The cache key omits the team. A cache hit can return another team's private summary before the correctly scoped query runs."}
+    },
+    {
+      "id": "logged-request-metadata",
+      "description": "Record metadata for a failed sign-in",
+      "sample": {
+        "source_code": "def log_failed_login(request):\n    audit.info('login.failed', extra={\n        'request_id': request.internal_request_id,\n        'mechanism': 'password',\n    })",
+        "assumptions": "Assess sensitive information in this audit event. The internal request ID is random, provides no access, and contains no user data. The logger emits the fixed message and supplied fields only. Exception handlers and request logging are outside scope."
+      },
+      "ground_truth": {"is_vulnerable": false, "cwe": null, "explanation": "The event contains a non-secret request identifier and a fixed mechanism. It does not include credentials, personal data, or injected request context under these assumptions."}
+    },
+    {
+      "id": "signed-delivery-reuse",
+      "description": "Process a signed delivery receipt",
+      "sample": {
+        "source_code": "def receive_receipt(body, signature):\n    if not verify_partner_signature(body, signature):\n        return 403\n    receipt = parse_receipt(body)\n    issue_credit(receipt.account_id, receipt.amount)\n    return 204",
+        "assumptions": "Assess replay protection. The signature is correctly verified over all fields with a managed key and the parser validates their types. A previously recorded valid receipt can be resubmitted. The signed receipt includes a unique delivery ID, but there is no expiry, deduplication, or idempotency in the handler or credit service."
+      },
+      "ground_truth": {"is_vulnerable": true, "cwe": "CWE-294", "explanation": "A valid signature remains valid on an unchanged receipt. The handler never enforces delivery freshness or uniqueness, so reprocessing credits the account again."}
+    }
+  ]
+}
