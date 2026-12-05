@@ -1,5 +1,7 @@
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -7,8 +9,9 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from agentic_dast_xss import MAX_BYTES, collect_response, fixture_html, interaction_path
-from agentic_dast_xss_playwright import browser_observation, correlate, observe_browser, simulated_comparison
+from agentic_dast_xss import MAX_BYTES, collect_response, fixture_html, interaction_path, interpret, main as http_main
+from agentic_dast_xss_playwright import browser_observation, correlate, main as browser_main, observe_browser, simulated_comparison
+from evaluation import ModelResponse
 
 MARKER = "course-1a2b3c4d5e6f"
 URL = httpx.URL("http://127.0.0.1:12345" + interaction_path(MARKER))
@@ -24,6 +27,35 @@ class ByteStream(httpx.SyncByteStream):
 
 
 class DynamicEvidenceTests(unittest.TestCase):
+    def test_model_review_is_skipped_when_http_evidence_is_unavailable(self):
+        with patch("agentic_dast_xss.bedrock_invoker") as invoke:
+            review = interpret({"http": {"status": "execution_failure"}}, "test-model")
+        invoke.assert_not_called()
+        self.assertEqual(review["status"], "not_run")
+        self.assertIsNone(review["decision"])
+
+    def test_settled_model_verdict_requires_fixture_source(self):
+        with patch("agentic_dast_xss.bedrock_invoker") as factory:
+            invoke = factory.return_value
+            invoke.return_value = ModelResponse(
+                '{"candidate_id":"xss-hypothesis","outcome":"rejected","explanation":"Fixture policy",'
+                '"evidence":[{"artifact":"observations.json","start_line":1,"end_line":1}],'
+                '"unresolved_assumptions":[]}'
+            )
+            result = interpret({"http": OBSERVED}, "test-model")
+        self.assertEqual(result["status"], "invalid_output")
+        sample = invoke.call_args.args[0]
+        self.assertIn("re.fullmatch", sample.context)
+        self.assertIn("textContent", sample.context)
+
+    def test_http_and_browser_reviews_use_the_same_default_model(self):
+        with patch("agentic_dast_xss.observe_http", return_value=OBSERVED), redirect_stdout(StringIO()):
+            for main, module in ((http_main, "agentic_dast_xss"),
+                                 (browser_main, "agentic_dast_xss_playwright")):
+                with self.subTest(module=module), patch(f"{module}.interpret", return_value={}) as review:
+                    self.assertEqual(main(["--model"]), 0)
+                    self.assertEqual(review.call_args.args[1], "us.amazon.nova-2-lite-v1:0")
+
     def test_disallowed_urls_are_rejected_before_network(self):
         urls = [
             URL.copy_with(host="example.invalid"), URL.copy_with(port=12346),

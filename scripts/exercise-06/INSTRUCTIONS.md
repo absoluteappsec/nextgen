@@ -59,4 +59,6 @@ Use about 4 minutes for discovery, 6 for the model comparison, and 5–10 for di
 
 Before class, run the comparison with the students' AWS profile and check response validity and timing. A full comparison makes seven requests per student, or 196 requests for 28 students. If the account throttles concurrent calls, have students start discovery together and launch the model comparison in smaller groups.
 
+In a sandbox Bedrock run, Nova 2 Lite found both vulnerable cases in direct review and one in hybrid review. Both modes incorrectly reported the fixed column mapping as vulnerable. Ask students to trace the request value through that mapping and decide whether the cited lines support the model's claim.
+
 </details>

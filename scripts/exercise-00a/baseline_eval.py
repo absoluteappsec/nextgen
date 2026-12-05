@@ -66,7 +66,8 @@ def create_bedrock_model(model_id, aws_configuration):
 
 
 def bedrock_invoker(
-    model_id: str, prompt: str, aws_configuration: dict[str, str | None] | None = None
+    model_id: str, prompt: str, aws_configuration: dict[str, str | None] | None = None,
+    *, max_tokens: int | None = None,
 ) -> InvokeModel:
     """Build the function the evaluator calls once per sample."""
     prepare_bedrock_environment(aws_configuration)
@@ -78,6 +79,8 @@ def bedrock_invoker(
         # Reuse the client for later calls. Each call still sends its own two messages.
         if model is None:
             model = create_bedrock_model(model_id, aws_configuration)
+            if max_tokens is not None:
+                model = model.model_copy(update={"max_tokens": max_tokens})
         reply = model.invoke(build_messages(prompt, sample))
         if reply is None:
             return ModelResponse(text=None)

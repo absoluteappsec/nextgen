@@ -6,6 +6,7 @@ import re
 import sys
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from inspect import getsource
 from pathlib import Path
 from threading import Thread
 from time import monotonic
@@ -16,15 +17,16 @@ import httpx
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parent / "exercise-01a")]
 
-from course_evidence import DECISION_FORMAT, numbered, review
-from baseline_eval import DEFAULT_MODEL, bedrock_invoker
+from course_evidence import DECISION_FORMAT, EVIDENCE_MAX_TOKENS, numbered, review
+from baseline_eval import bedrock_invoker
 from evaluation import Sample
 from skill_files import load_skill
 
 LAB_PATH = "/lesson/reflection"
+DEFAULT_MODEL = "us.amazon.nova-2-lite-v1:0"
 MAX_BYTES = 4096
 HTTP_SECONDS = 3
-HYPOTHESIS = "The observed reflection leads to attacker-controlled JavaScript execution."
+HYPOTHESIS = "The caller can control which JavaScript instructions the lesson fixture executes."
 
 
 def interaction_path(marker):
@@ -124,18 +126,36 @@ def observe_http():
 
 
 def interpret(report, model_id):
+    if report["http"]["status"] != "observed":
+        return {"model_id": model_id, "status": "not_run", "decision": None,
+                "reason": "HTTP evidence was unavailable. The hypothesis remains unresolved."}
     skill = load_skill(HERE.parent / "exercise-01a/skills/xss-evidence-review")
-    invoke = bedrock_invoker(model_id, skill.body + "\n" + DECISION_FORMAT)
+    interpretation = """Assess who controls the JavaScript instructions, not the value shown in an alert.
+Supported requires evidence that the caller supplies executable instructions.
+Reject the hypothesis if the fixture constrains input to a marker and a fixed first-party
+script reads and displays it as text. Use unresolved if that distinction is unclear.
+An HTTP body shows source text. Only a live browser observation records execution.
+A simulated event illustrates correlation and is not runtime evidence.
+"""
+    invoke = bedrock_invoker(model_id, skill.body + "\n" + interpretation + DECISION_FORMAT,
+                             max_tokens=EVIDENCE_MAX_TOKENS)
     artifact = "observations.json"
     evidence = json.dumps(report, indent=2)
+    fixture_id = "fixture-source.py"
+    fixture_source = "\n\n".join(getsource(function).strip() for function in (interaction_path, fixture_html))
     sample = Sample(
         source_code=numbered(evidence),
-        assumptions="The local lesson fixture contains a known first-party script and an inert marker. "
-                    "Simulated records are teaching data. A correlated event shows only the observed behavior.",
+        context=numbered(fixture_source),
+        assumptions="The numbered Python excerpt is the fixture source. "
+                    "A record labeled simulated is teaching data.",
         question=f"Assess candidate xss-hypothesis: {HYPOTHESIS} Cite evidence as {artifact}. "
-                 "Distinguish this observation from proof of attacker-controlled execution.",
+                 f"Cite the fixture source as {fixture_id}. A settled decision must cite the fixture source.",
     )
-    return {"model_id": model_id, **review(invoke, sample, "xss-hypothesis", {artifact: evidence})}
+    return {
+        "model_id": model_id,
+        **review(invoke, sample, "xss-hypothesis", {artifact: evidence, fixture_id: fixture_source},
+                 required_artifact=fixture_id),
+    }
 
 
 def main(argv=None):

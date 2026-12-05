@@ -14,7 +14,7 @@ from pydantic import Field, TypeAdapter, field_validator
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from course_evidence import DECISION_FORMAT, numbered, review
+from course_evidence import DECISION_FORMAT, EVIDENCE_MAX_TOKENS, numbered, review
 from baseline_eval import DEFAULT_MODEL, bedrock_invoker
 from evaluation import NonBlank, Sample, StrictModel, rate
 
@@ -132,7 +132,7 @@ def main(argv=None):
     parser.add_argument("--model", action="store_true", help="Compare Bedrock interpretations to the local key")
     parser.add_argument("--model-id", default=DEFAULT_MODEL)
     args = parser.parse_args(argv)
-    invoke = bedrock_invoker(args.model_id, PROMPT) if args.model else None
+    invoke = bedrock_invoker(args.model_id, PROMPT, max_tokens=EVIDENCE_MAX_TOKENS) if args.model else None
     report = run(invoke=invoke)
     if invoke is not None:
         report["model_id"] = args.model_id

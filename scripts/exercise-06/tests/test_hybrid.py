@@ -40,8 +40,24 @@ class HybridTests(unittest.TestCase):
                         self.assertEqual(main(args), 0)
                 self.assertEqual(factory.call_count, 1)
                 self.assertEqual(factory.call_args.args[0], model_id)
+                self.assertEqual(factory.call_args.kwargs["max_tokens"], 512)
                 self.assertEqual(invoke.call_count, 7)
                 self.assertEqual(json.loads(output.getvalue())["model"]["id"], model_id)
+
+    def test_only_complete_decisions_can_use_a_single_json_fence(self):
+        for prefix, stop_reason, outcome in (
+            ("", "end_turn", "TP"),
+            ("Here is the answer:\n", "end_turn", "invalid_output"),
+            ("", "max_tokens", "invalid_output"),
+        ):
+            with self.subTest(prefix=prefix, stop_reason=stop_reason):
+                def model(sample):
+                    decision = fixture_decision(sample)
+                    return ModelResponse(prefix + "```json\n" + decision.text + "\n```", stop_reason=stop_reason)
+
+                report = benchmark(*load_fixture(), invoke=model)
+                row = report["strategies"]["direct"]["cases"][0]
+                self.assertEqual(row["outcome"], outcome)
 
     def test_ast_records_exact_multiline_call_without_executing_source(self):
         source = "raise RuntimeError('do not execute')\ncursor.execute(\n    query, parameters\n)\n"

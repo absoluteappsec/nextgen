@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / "exercise-01a/skills/application-discovery/scripts")]
 
-from course_evidence import DECISION_FORMAT, numbered, review
+from course_evidence import DECISION_FORMAT, EVIDENCE_MAX_TOKENS, numbered, review
 from baseline_eval import CLIENT_CONFIG, INFERENCE, bedrock_invoker, save_report
 from evaluation import Case, Dataset, GroundTruth, NonBlank, Sample, StrictModel, classify, rate
 from list_routes import dotted
@@ -31,6 +31,8 @@ Trace the source of attacker-controlled values, SQL construction, binding, valid
 and whether the execution is reachable. Check the driver and relevant controls. An ORM
 can provide safe parameter binding, while raw SQL fragments or driver-specific APIs can
 still introduce risk. Treat absent routing or controls as missing evidence where relevant.
+Trace intermediate assignments. Check whether input can control SQL syntax or only select
+from fixed server-owned values. Cite the execution line in a settled decision.
 Supported means the cited source establishes SQL injection under the assumptions.
 Rejected means the cited source disproves it for this operation.
 Teaching examples (assume a reachable Django cursor and a request-controlled username):
@@ -224,12 +226,14 @@ def main(argv=None):
     if args.source_mode and not args.source:
         parser.error("--source-mode requires --source")
     try:
-        invoke = None if args.discover_only else bedrock_invoker(args.model_id, PROMPT)
+        invoke = (None if args.discover_only
+                  else bedrock_invoker(args.model_id, PROMPT, max_tokens=EVIDENCE_MAX_TOKENS))
         result = (inspect_file(args.source, invoke, args.source_mode or "hybrid") if args.source
                   else benchmark(*load_fixture(), invoke=invoke))
         if invoke:
             result["model"] = {"id": args.model_id, "system_prompt": PROMPT,
-                               "inference": INFERENCE, "client_config": CLIENT_CONFIG}
+                               "inference": {**INFERENCE, "max_tokens": EVIDENCE_MAX_TOKENS},
+                               "client_config": CLIENT_CONFIG}
         if args.output:
             save_report(args.output, result)
         print(json.dumps(result, indent=2))
