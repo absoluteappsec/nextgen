@@ -59,6 +59,10 @@ ollama pull embeddinggemma
 
 Use the Exercise 08 `SourceRef` and decision conventions across these activities. Start with a candidate hypothesis, then record supporting or contrary evidence, prerequisites, and what remains unresolved. Keep runtime observations and model judgments distinct. The supplemental [security-report skill](scripts/extras/exercise-23/skills/security-report/SKILL.md) covers location, relevant snippets, impact, and remediation for the final writeup.
 
+### Day 2 final group project
+
+The second half of Day 2 is reserved for the [final group project](docs/final-group-project/README.md), presentations, and peer review. Choose either Source Code Analysis or Dynamic Application Security Analysis.
+
 ### Optional final group lab methods
 
 | Supplemental exercise | Method to reuse |
