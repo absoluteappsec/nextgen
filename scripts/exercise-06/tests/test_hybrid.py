@@ -3,11 +3,14 @@ import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sca_deterministic_few_shot import FIXTURES, benchmark, discover, inspect_source, load_fixture
+from sca_deterministic_few_shot import FIXTURES, benchmark, discover, inspect_source, load_fixture, main
 from course_evidence import numbered
 from evaluation import ModelResponse
 
@@ -25,6 +28,21 @@ def fixture_decision(sample):
 
 
 class HybridTests(unittest.TestCase):
+    def test_cli_uses_one_selected_model_for_both_strategies(self):
+        for args, model_id in (
+            ([], "us.amazon.nova-2-lite-v1:0"),
+            (["--model-id", "eu.amazon.nova-2-lite-v1:0"], "eu.amazon.nova-2-lite-v1:0"),
+        ):
+            with self.subTest(model_id=model_id):
+                invoke = Mock(side_effect=fixture_decision)
+                with patch("sca_deterministic_few_shot.bedrock_invoker", return_value=invoke) as factory:
+                    with redirect_stdout(StringIO()) as output:
+                        self.assertEqual(main(args), 0)
+                self.assertEqual(factory.call_count, 1)
+                self.assertEqual(factory.call_args.args[0], model_id)
+                self.assertEqual(invoke.call_count, 7)
+                self.assertEqual(json.loads(output.getvalue())["model"]["id"], model_id)
+
     def test_ast_records_exact_multiline_call_without_executing_source(self):
         source = "raise RuntimeError('do not execute')\ncursor.execute(\n    query, parameters\n)\n"
         candidates = discover(source, "example.py")

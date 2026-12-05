@@ -1,6 +1,6 @@
 # Exercise 06 · Hybrid Source Code Analysis
 
-**Primary student exercise · 15–20 minutes plus provider latency.** From the repository root, use Python 3.12 and the pinned environment from the [course setup](../../README.md). Discovery and tests run offline. The comparison uses the course AWS credentials, region, and dotenv setup with the same default Bedrock model as Exercise 00a.
+**Primary student exercise · 15–20 minutes plus provider latency.** From the repository root, use Python 3.12 and the pinned environment from the [course setup](../../README.md). Discovery and tests run offline. The comparison uses the course AWS credentials, region, and dotenv setup. It defaults to the US Nova 2 Lite inference profile, `us.amazon.nova-2-lite-v1:0`.
 
 ## 1. Inspect the candidate inventory · 4 minutes
 
@@ -17,6 +17,14 @@ The standard-library AST rule reuses the name-spelling helper from Exercise 01a.
 ```console
 python scripts/exercise-06/sca_deterministic_few_shot.py
 ```
+
+For a course account in a supported EU source region, pass the EU profile to both strategies with:
+
+```console
+python scripts/exercise-06/sca_deterministic_few_shot.py --model-id eu.amazon.nova-2-lite-v1:0
+```
+
+Check the profile against the account's configured source region. Existing accounts with access to the legacy Qwen3 Coder model can use `--model-id qwen.qwen3-coder-30b-a3b-v1:0` for a separate comparison. [Nova 2 Lite model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html) · [Bedrock model lifecycle](https://docs.aws.amazon.com/en_en/bedrock/latest/userguide/model-lifecycle-legacy.html)
 
 **Direct** reviews each complete, small source file. **Hybrid** reviews a candidate with its snippet and complete file context, and skips a file without a candidate. Both use the same assumptions, model, methodology, and two Django parameter-binding examples outside the benchmark. The discovery rule gives a repeatable inventory for its chosen pattern. The model can reason about binding, validation, reachability, and missing context. Driver and query semantics matter even when a project uses an ORM.
 
@@ -48,5 +56,7 @@ python scripts/exercise-06/sca_deterministic_few_shot.py --source scripts/exerci
 <summary>Instructor notes</summary>
 
 Use about 4 minutes for discovery, 6 for the model comparison, and 5–10 for discussion. Start the Bedrock comparison while students read the fixtures. The deterministic reference is 3/4 query sites and a hybrid ceiling of 1/2 end-to-end vulnerability recall. Provider outputs may vary. Ask students to explain the difference between a justified static finding, a plausible but unverified candidate, and a failed analysis run. Contrast true binding with the fixed column allowlist, then ask where an alias-aware rule would need additional evidence. Use the offline scoring test if provider access is delayed.
+
+Before class, run the comparison with the students' AWS profile and check response validity and timing. A full comparison makes seven requests per student, or 196 requests for 28 students. If the account throttles concurrent calls, have students start discovery together and launch the model comparison in smaller groups.
 
 </details>

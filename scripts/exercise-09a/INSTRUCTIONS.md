@@ -14,11 +14,15 @@ python scripts/exercise-09a/composition_analysis.py
 python scripts/exercise-09a/composition_analysis.py --model
 ```
 
+The optional comparison defaults to Nova Micro (`us.amazon.nova-micro-v1:0`). For a course account in a supported EU source region, add `--model-id eu.amazon.nova-micro-v1:0`. [Nova Micro model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html)
+
 Python assesses the affected range first. The model only assesses the two affected deployments and cites application evidence. Compare its decisions to the independently readable [answer key](fixtures/ground_truth.json). The agreement denominator includes all affected deployments, including failed or invalid responses. The unaffected deployment has no exposure assessment for this advisory. Affected versions can have unresolved exposure. Even evidence of exposure to the fictional behavior has a specific scope and does not demonstrate runtime exploitability.
 
 <details>
 <summary>Instructor notes</summary>
 
 Allow one minute for the range match, two minutes for comparing the usage and configuration excerpts, and two for inspecting model decisions or the offline answer key. Ask what additional artifact would help resolve the startup snapshot, and why the same call in the updated worker leads to a different conclusion for this advisory. The dataset contains three synthetic deployments and one fictional advisory. Use the local version assertions and answer key if the model is unavailable.
+
+One instructor model run makes two Bedrock requests. Students can follow the version assertions and answer key locally during the demonstration.
 
 </details>

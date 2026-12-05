@@ -13,6 +13,8 @@ python scripts/exercise-09/agentic_dast_xss_playwright.py
 2. The second command uses the bundled **simulated** comparison with its own request and marker. In `events`, find the unrelated welcome alert and the marker alert. Use `correlated_events` to check that the type, exact marker, and interaction all match. A live observation would establish that the page displayed the tested value in an alert. The trusted fixture script explicitly produces that behavior. The input is an inert identifier, so the event does not establish attacker-controlled execution.
 3. Discuss what evidence would support the XSS hypothesis. A missing event, timeout, blocked redirect, or failed navigation leaves runtime verification unresolved. The report records failures and observations independently from the hypothesis. With course Bedrock access, add `--model` to either command to inspect a separate interpretation. Compare its citations and conclusion with the underlying observations.
 
+Both model calls default to Nova Micro (`us.amazon.nova-micro-v1:0`). Use the same model for both observations so the comparison varies the evidence. If the course account uses a supported EU source region, add `--model-id eu.amazon.nova-micro-v1:0` with `--model`. [Nova Micro model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html)
+
 ## Optional instructor run with Playwright
 
 Use an existing compatible Playwright installation and Chromium runtime for your operating system. Neither is included in the pinned course requirements. The default simulated comparison and the HTTP command work without them. The live command prints an explanation if Playwright or Chromium is unavailable. A headed run also needs a graphical session.
@@ -32,5 +34,7 @@ Use the [review prompts](xss-prompts/) with instructor-supplied authorized lab a
 <summary>Instructor notes</summary>
 
 Spend two minutes on the HTTP artifact and two on the simulated browser comparison. Use the last minute to ask which event belongs to the interaction and what would establish attacker control. If using Playwright, run it before class to check Chromium is available. A live result should include an alert with the exact marker from the local fixture. Use the simulated record if it fails. For the optional extended review, give students one ambiguous event and ask them to explain what evidence is missing before they classify it.
+
+For the optional model walkthrough, run one interpretation per artifact from the instructor account and share the decisions with the class.
 
 </details>
