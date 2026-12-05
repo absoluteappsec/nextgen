@@ -55,6 +55,7 @@ ollama pull embeddinggemma
 | [08 · Evaluate a three-stage agent workflow](scripts/exercise-08/INSTRUCTIONS.md) | Primary student exercise. Inspect context, analysis, and validation handoffs. |
 | [09 · HTTP and browser evidence](scripts/exercise-09/INSTRUCTIONS.md) | Short demonstration with a local HTTP fixture and simulated browser evidence. Live Playwright and extended artifact review are optional. |
 | [09a · Contextual Software Composition Analysis](scripts/exercise-09a/INSTRUCTIONS.md) | Five-minute demonstration with a fictional advisory and local deployment excerpts. |
+| [22 · Evaluate the evaluator](scripts/exercise-22/INSTRUCTIONS.md) | Primary student exercise, 15–20 minutes. Compare saved experiments, calibrate a judge, and diagnose a regression offline. |
 
 Use the Exercise 08 `SourceRef` and decision conventions across these activities. Start with a candidate hypothesis, then record supporting or contrary evidence, prerequisites, and what remains unresolved. Keep runtime observations and model judgments distinct. The supplemental [security-report skill](scripts/extras/exercise-23/skills/security-report/SKILL.md) covers location, relevant snippets, impact, and remediation for the final writeup.
 

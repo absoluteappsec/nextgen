@@ -47,6 +47,8 @@ class SavedReport(StrictModel):
     model_config = ConfigDict(extra="ignore")
     report_version: Literal[1]
     model_id: str = Field(min_length=1)
+    provider: str | None = None
+    dataset_split: str | None = None
     inference_configuration: dict
     execution_configuration: dict | None = None
     aws_configuration: AwsConfiguration = Field(default_factory=AwsConfiguration)
@@ -80,11 +82,10 @@ class SavedReport(StrictModel):
         return self
 
 
-def check_compatibility(baseline: SavedReport, variant: SavedReport) -> tuple[list[str], list[str]]:
+def check_compatibility(baseline: SavedReport, variant: SavedReport, *, allow_model_change=False) -> tuple[list[str], list[str]]:
     """Return mismatches that block comparison and caveats that allow it."""
     mismatches = []
     for label, left, right in (
-        ("model identifier", baseline.model_id, variant.model_id),
         ("inference configuration", baseline.inference_configuration, variant.inference_configuration),
         ("dataset version or hash", baseline.dataset, variant.dataset),
         ("case IDs, ground truth, or ordering", baseline.case_keys, variant.case_keys),
@@ -92,6 +93,10 @@ def check_compatibility(baseline: SavedReport, variant: SavedReport) -> tuple[li
     ):
         if left != right:
             mismatches.append(label)
+    if not allow_model_change and baseline.model_id != variant.model_id:
+        mismatches.insert(0, "model identifier")
+    if baseline.provider and variant.provider and baseline.provider != variant.provider:
+        mismatches.append("provider")
 
     caveats = []
     left_eval = baseline.evaluation_configuration
@@ -121,7 +126,7 @@ def check_compatibility(baseline: SavedReport, variant: SavedReport) -> tuple[li
         caveats.append(
             "Execution configurations differ. Review the recorded context, instruction, harness, or skill settings."
         )
-    elif baseline.prompt == variant.prompt:
+    elif baseline.prompt == variant.prompt and baseline.model_id == variant.model_id:
         caveats.append("Both reports used the same prompt. Differences reflect run-to-run variability.")
     return mismatches, caveats
 

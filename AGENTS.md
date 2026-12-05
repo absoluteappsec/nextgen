@@ -7,3 +7,11 @@ For every pull request, check both student instructions and instructor notes for
 - Update the relevant instructions when the workflow or teaching guidance changes. Record the affected files or a brief reason no update is needed for each audience in the PR's **Student and instructor instructions** section.
 
 Use [.github/pull_request_template.md](.github/pull_request_template.md) when drafting PRs through the GitHub CLI or API as well as the web interface.
+
+## Classroom model choices
+
+When you create or modify a course exercise, apply these instructions:
+
+- Preserve the exercise's selected default model and Bedrock inference profile through refactors, prompt changes, and shared helper migrations. Change the default only when the user asks, the current choice is unavailable, or a task-specific comparison supports the change. Keep the model fixed when the lesson compares prompts, evidence sources, or workflows.
+- When selecting a model for a new exercise or proposing a replacement, test candidates on the exercise's own fixtures under matching conditions. Choose the lowest-cost candidate that reliably meets the teaching objective. Check answer quality, valid output rate, latency, and access from the course's Bedrock region.
+- Estimate usage for a typical class of 30–40 students. Include calls per run, likely repetitions, measured token usage when available, and students starting together. Record the chosen model and profile, the rationale, and any unverified assumptions in the PR or instructor notes.
