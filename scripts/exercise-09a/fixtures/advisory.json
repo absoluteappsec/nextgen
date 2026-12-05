@@ -1,0 +1,8 @@
+{
+  "fictional": true,
+  "id": "COURSE-FICTION-001",
+  "ecosystem": "pypi",
+  "name": "course-demo-archive",
+  "affected": ">=1.4,<1.5",
+  "prerequisites": "The application passes untrusted uploads to extract_bundle with preserve_links enabled. For the fictional affected releases, link paths can leave the extraction directory. A separate containment control would need to be accounted for."
+}

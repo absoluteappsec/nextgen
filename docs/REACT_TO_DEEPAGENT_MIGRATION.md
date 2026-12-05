@@ -121,7 +121,7 @@ output = result["messages"][-1].content
 | `scripts/exercise-07/agentic_basic.py` | [x] Complete | IDOR analyzer, 1 agent, custom vector DB tool |
 | `scripts/exercise-08/langgraph_react_demo.py` | [x] Complete | SAST demo, 1 agent, removed custom file tools |
 | `scripts/exercise-11a/langgraph_react_demo.py` | [x] Complete | Security assessment, 1 agent, removed custom file tools |
-| `scripts/extras/exercise-09/agentic_dast_xss.py` | [x] Complete | XSS scanner, 1 agent, kept HTTP tool |
+| `scripts/exercise-09/agentic_dast_xss.py` | Superseded | The current lesson compares bounded HTTP and browser evidence. [Exercise 09](../scripts/exercise-09/INSTRUCTIONS.md) |
 | `scripts/extras/exercise-10/agentic_basic.py` | [x] Complete | IDOR analyzer (duplicate of ex-07) |
 
 ### Multi-Agent LCEL Chain Files
@@ -145,7 +145,6 @@ output = result["messages"][-1].content
 
 ### Tools to KEEP (custom functionality)
 - `CustomSearchTool` (vector DB search) - exercise-07, extras/exercise-10
-- `HttpTool` (HTTP requests) - extras/exercise-09
 
 ---
 

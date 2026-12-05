@@ -1,86 +1,36 @@
-# Exercise 0x09 - Agentic DAST - XSS
-## Objective
-Utilize an AI Agent to confirm existence of XSS in a running site.
+# Exercise 09 · HTTP and browser evidence for XSS review
 
-## Instructions
-### 1. Run Basic Script
-Open _exercise-09/agentic\_dast\_xss.py_ to observe the baseline workflow and output.
+**Short instructor demonstration · about 5 minutes.** Use Python 3.12 and the pinned course environment. Run commands from the repository root. Read the [XSS evidence-review skill](../exercise-01a/skills/xss-evidence-review/SKILL.md) before interpreting the output.
 
-The main function specifies the target of this exercise:
+## Compare reflection and browser evidence
 
-```py
-    url = "https://vtm.rdpt.dev/taskManager/login/"
-    method = "POST"
-    data = {"username": "admin", "password": "admin"}
-    post_input = {
-        "input": {
-            "tool_input": {
-                 "url": "https://vtm.rdpt.dev/taskManager/login/",
-                 "method": "POST",
-                 "data": {"username": "admin", "password": "admin"}
-            }
-        }
-    }
-    result = agent_executor.invoke(post_input)
-    print(result)
+```console
+python scripts/exercise-09/agentic_dast_xss.py
+python scripts/exercise-09/agentic_dast_xss_playwright.py
 ```
 
-As before, this script focuses on the VTM (Vulnerable Task Manager) application, but only looks at the login page. Let's see what it can find.
+1. In the first output, find the temporary loopback request, the test marker, the HTTP 200, and the returned HTML. Reflection establishes that the identifier appears in the response. The response also shows a first-party script that reads the DOM and displays the identifier. HTTP alone cannot show that the script ran.
+2. The second command uses the bundled **simulated** comparison with its own request and marker. In `events`, find the unrelated welcome alert and the marker alert. Use `correlated_events` to check that the type, exact marker, and interaction all match. A live observation would establish that the page displayed the tested value in an alert. The trusted fixture script explicitly produces that behavior. The input is an inert identifier, so the event does not establish attacker-controlled execution.
+3. Discuss what evidence would support the XSS hypothesis. A missing event, timeout, blocked redirect, or failed navigation leaves runtime verification unresolved. The report records failures and observations independently from the hypothesis. With course Bedrock access, add `--model` to either command to inspect a separate interpretation. Compare its citations and conclusion with the underlying observations.
 
-```sh
-python exercise-09/agentic_dast_xss.py
+## Optional instructor run with Playwright
+
+Use an existing compatible Playwright installation and Chromium runtime for your operating system. Neither is included in the pinned course requirements. The default simulated comparison and the HTTP command work without them. The live command prints an explanation if Playwright or Chromium is unavailable. A headed run also needs a graphical session.
+
+```console
+python scripts/exercise-09/agentic_dast_xss_playwright.py --live
+python scripts/exercise-09/agentic_dast_xss_playwright.py --live --headed
 ```
 
-### 2. Review Interactions
-With debug enabled, we can see the agent behaviour that requests the page and evaluates the response.
+The runner generates a fresh marker and owns both ends of one GET to an ephemeral IPv4 loopback port. The URL must match the exact fixture origin, path, and marker. The HTTP client ignores proxy settings and stops at redirects. It sets a three-second timeout for individual socket operations, checks an elapsed three-second budget after each chunk and at end of stream, rejects encoded bodies, and inspects at most 4 KiB. The browser renders only the exact expected fixture response on a fresh blank page. `document_url` reports that page separately from the HTTP interaction. The browser context is offline, blocks service workers, aborts routed requests, and uses fixture CSP to block resource loads and form submission. Browser launch and page loading each have a five-second timeout. Bedrock receives the evidence only when requested. The model has no tools, and its output cannot trigger requests or browser interactions.
 
-```json
-"Final Answer": {
-    "URL": "https://vtm.rdpt.dev/taskManager/login/",
-    "Parameters": "username=admin, password=admin",
-    "XSS": "Yes",
-    "Justification": "Unvalidated hash parameter used in document.write() allows arbitrary script injection"
-}
-```
+## Optional extended evidence review · final group lab
 
-Review the rest of the output to see how it came to the vulnerable conclusion.
+Use the [review prompts](xss-prompts/) with instructor-supplied authorized lab artifacts. Compare response context against DOM behavior, identify unrelated browser events, and write one evidence-based decision with source references and prerequisites. For an authenticated route, record the required role and how the artifact establishes the session reached the intended page. A login redirect is evidence that the test did not reach that route. Keep any account or session material out of the report. Label the conclusion unresolved if the supplied evidence cannot connect execution to the authorized interaction.
 
-### 3. Install Playwright
-_exercise-09/agentic\_dast\_xss\_playwright.py_ swaps the HTTP tool for a real, visible browser so you can watch XSS payloads actually execute. If Playwright isn't installed yet in your virtual environment, install the package and its browser binary:
+<details>
+<summary>Instructor notes</summary>
 
-```sh
-pip install playwright
-playwright install chromium
-```
+Spend two minutes on the HTTP artifact and two on the simulated browser comparison. Use the last minute to ask which event belongs to the interaction and what would establish attacker control. If using Playwright, run it before class to check Chromium is available. A live result should include an alert with the exact marker from the local fixture. Use the simulated record if it fails. For the optional extended review, give students one ambiguous event and ask them to explain what evidence is missing before they classify it.
 
-### 4. Run the Playwright Script and Observe Browser Interactions
-Open _exercise-09/agentic\_dast\_xss\_playwright.py_ to see how the browser-based tool works. Instead of just inspecting response text, it loads the page (or submits the POST form) in a headed Chromium browser, watches for `alert`/`confirm`/`prompt` dialogs, and takes a screenshot.
-
-```sh
-python exercise-09/agentic_dast_xss_playwright.py
-```
-
-A Chromium window will pop up and load the target page. If the injected payload fires, you'll visually see the popup appear in the browser before the tool dismisses it. Review the printed JSON result for:
-
-```json
-{
-    "popup_triggered": true,
-    "popups": [{"type": "alert", "message": "..."}],
-    "screenshot": "exercise-09/steps/xss_....png",
-    "body_snippet": "..."
-}
-```
-
-Check the saved screenshot in _exercise-09/steps/_ to see the page state at the moment it was captured, and compare `popup_triggered` against the HTTP-only script's text-based analysis from steps 1/2.
-
-### 5. Update Prompts
-Improve the analysis and target different portions of the request and response utilizing the example prompts in the _exercise-09/xss-prompts_ directory.
-
-*Note*: This page has more than one version of an XSS vulnerability. Challenge the scripts to identify other flaws outside the DOM-Based XSS shown during the initial interactions.
-
-### 6 Authenticated Interactions
-The _/taskManager/search_ page requires an authenticated session to reach, so a plain GET/POST from the browser tool will just be redirected to the login page. Update _exercise-09/agentic\_dast\_xss\_playwright.py_ so it authenticates first, then demonstrates the XSS on the search page:
-
-1. Before navigating to the target URL, have the browser tool (or a setup step in `run_agent`/`__main__`) log in by submitting the login form at `https://vtm.rdpt.dev/taskManager/login/` with the credentials `chris:test123`, reusing the same page/browser context so the resulting session cookie is carried forward.
-2. With that authenticated context still open, navigate to `https://vtm.rdpt.dev/taskManager/search/` with an XSS payload in the search parameter (e.g. `<script>alert('authenticated-xss')</script>`) and confirm the popup fires the same way it did for the unauthenticated login page.
-3. Update the system prompt and example input/output so the agent knows it must authenticate before testing the search page, and adjust the `Justification` output to note that this flaw requires an authenticated session to exploit.
+</details>
