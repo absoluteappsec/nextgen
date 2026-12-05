@@ -36,6 +36,7 @@ def review(invoke, sample: Sample, candidate_id: str, artifacts: dict[str, str],
             try:
                 result["token_usage"] = TOKEN_USAGE_ADAPTER.validate_python(response.token_usage)
             except ValueError:
+                # Malformed optional token counts do not affect the evidence decision.
                 pass
         try:
             decision = Decision.model_validate(response_json(response))
