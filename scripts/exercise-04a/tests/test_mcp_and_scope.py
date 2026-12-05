@@ -44,7 +44,7 @@ class MCPFixtureTest(unittest.TestCase):
         _, result = asyncio.run(call_fixture({"artifact": "billing-routes", "extra": True}))
         self.assertEqual(result.error_category, "invalid_arguments")
 
-    def test_default_exercise_08_scope_has_no_fetch_shell_or_write_tools(self):
+    def test_legacy_exercise_08_scope_has_no_fetch_shell_or_write_tools(self):
         with tempfile.TemporaryDirectory() as folder:
             repo = Path(folder) / "repo"
             repo.mkdir()

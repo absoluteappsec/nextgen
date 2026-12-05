@@ -1,62 +1,99 @@
-# Exercise 0x08 - Advanced Agentic AI
-## Objective
-Build a Multi-Step Security Analysis Workflow using DeepAgents
+# Exercise 08 · Evaluate a three-stage agent workflow
 
-## Instructions
-### 1. Run Demo Script
-Open _scripts/exercise-08/deepagent\_sast\_demo.py_ to observe the baseline workflow and output.
+**About 20 minutes, plus provider latency.** Use Python 3.12 and the pinned dependencies from the course setup. Run the commands from the repository root. The benchmark uses the course Bedrock setup and defaults to Nova Micro. The failure demo and tests work offline.
 
-Once again, the initial script focuses on the VTM (Vulnerable Task Manager) application, but has the ability to browse directories and view files via DeepAgent's built-in tools.
+## 1. Inspect the architecture
 
-```sh
-python scripts/exercise-08/deepagent_sast_demo.py
+Open [agent_workflow.py](agent_workflow.py) and find `run_workflow()`. Each DeepAgent handles a single stage. DeepAgents manages its model and tool turns. LCEL (`collect | analyze | validate`) connects the stages in the order chosen by Python.
+
+| Stage | Model decisions | Validated handoff |
+| --- | --- | --- |
+| Context | Decide which allowlisted source to read and which evidence to pass on | Entry points, source ranges, controls, ownership, missing information |
+| Analysis | Decide which A01 checks apply and which observations warrant a candidate | Checks and their applicability, candidate IDs, CWE, location, evidence, assumptions, open questions |
+| Validation | Independently read and challenge the evidence for each candidate | One decision per candidate with evidence and unresolved assumptions |
+
+Python loads the [review skill](skills/broken-access-control/SKILL.md) and includes its methodology in every prompt. This uses the same skill content in the direct and agent runs. Exercise 01a shows harness-managed skill discovery. The analysis stage receives the selected excerpts from context through the application. Context and validation can request the Exercise 04a reader. The analysis stage has no tools.
+
+The [Pydantic contracts](workflow_contracts.py) check types and required fields. Python also checks that cited lines came from the stage's available evidence and that every candidate receives one decision. A real citation can still point to code that fails to support a claim. Use the evidence to check what the model concluded.
+
+## 2. Run the fixture comparison
+
+```console
+python scripts/exercise-08/deepagent_sast_demo.py --output scripts/exercise-00a/results/ex08-baseline.json
 ```
 
-### 2. Improve Findings
-Modify the script to enhance security finding accuracy and coverage. The prompt provided is both broad and unfocused, even though it uses reflection.
+**Direct** supplies curated source to a single model call using the analysis instructions. **Orchestrated** lets the context stage choose evidence, hands that evidence to analysis, then validates the candidates. Both analyze the same invoice detail and receipt cases from Exercise 02 with the same model and inference settings. Several things change between modes, including where the evidence comes from and how many model calls are made. Curated context is an instructor-selected comparison.
 
-```python
-instructions = """
-You are an agent designed to analyze Python/Django code for vulnerabilities.
-The source code is located at the virtual root /. Skills are under /skills/.
+The command prints each case's stage status and saves the full JSON report. If Bedrock is unavailable, save the mocked handoffs from step 5 and inspect their stage records and artifacts in the same way.
 
-### Analysis Process
-1. Initial Review:
-   - Identify OWASP Top 10 issues
-   - Identify Django security issues
-   - Find logic flaws
+## 3. Inspect the intermediate artifacts and tool activity
 
-2. Reflection Questions:
-   Consider these questions carefully:
-   - What are the OWASP Top 10 issues in the code?
-   - What are the Django security issues in the code?
-   - What are the logic flaws in the code?
+Open `scripts/exercise-00a/results/ex08-baseline.json` in your editor. Pick one orchestrated case and locate its `stages` and `artifacts` entries.
 
-3. Challenge Initial Assessment:
-   - Is it really insecure
-   - Am I certain
-   - What would an attacker try first to bypass these controls?
+- In the context stage, compare the requested files and returned line ranges with the references in `artifacts.context.source_artifacts`. `scores.context` measures full-file handoff coverage against the expected relevant files. A file can be read and left out of the handoff.
+- In the analysis stage, read the check reasons, candidate locations, and unresolved questions. Find the route that actually calls each handler. Does the evidence establish that the control runs on that path?
+- Check `model_invocations`, tool request outcomes, elapsed time, and provider token usage. A null usage total means that a required count was unavailable. The report includes timestamps, model settings, and links to accepted artifacts within the JSON. It stores observable activity rather than hidden reasoning.
+
+## 4. Compare candidate and validated findings
+
+A decision can be **supported** by checked static evidence under the application assumptions, **rejected** by checked evidence, or **unresolved** when evidence is insufficient. The old labels `CONFIRMED`, `DOWNGRADED`, and `FALSE_POSITIVE` described review judgments. In this exercise a supported decision establishes a static assessment under stated assumptions. Runtime verification would require separate evidence.
+
+`scores.candidate` and `scores.final` show benchmark matches, unmatched candidates, duplicates, and misses at their respective stages. For the orchestrated run, compare the two scores on the same case to see what validation retained, rejected, or left unresolved. Direct mode reports candidates only. The scorer matches by CWE, behavior, and the exact source line registering the affected route. A match can still have flawed reasoning. Duplicate reports count against precision. Recall across all attempts also counts misses from failed workflows. A zero denominator appears as `null`.
+
+Authentication gives the application an identity to check. It does not grant access to a particular invoice. Check the registered route and any middleware before drawing a conclusion. UUIDs and URL prefixes do not grant permission. Treat a check as inapplicable when evidence establishes that the related operation or boundary is absent. Use unknown when coverage is insufficient.
+
+## 5. Watch failures propagate offline
+
+```console
+python scripts/exercise-08/failure_demo.py --output scripts/exercise-00a/results/ex08-mocked.json
+python -m unittest discover -s scripts/exercise-08/tests -v
 ```
 
-### 3. Enhance Reporting
-Improve the output format to make it better for readability and actionability.
+The mock first declares its inventory incomplete, so analysis never runs. Next it passes a partial but usable inventory and the analyst proposes a claim about a guard. The validator tries to cite a file it never read, so Python stops before accepting a decision. Finally the validator reads the guard and rejects the candidate. The provenance gate detects an unread citation. It cannot tell whether the model interpreted a real citation correctly.
 
-```py
-instructions = """
-...
-### **Output Format**
-Your final response must be in JSON format, containing the following fields:
-- `is_insecure`: (bool) Whether the code is considered insecure.
-- `reason`: (str) The reason the code is considered insecure or secure.
-...
+Invalid or truncated final messages, unsafe tool requests, provider failures, and exceeded limits stop the required stage. An unknown artifact returns a recorded error and no source. The model can continue within its remaining budget and must still pass the evidence checks. Reports keep earlier accepted artifacts when a required stage fails. Partial model messages and tool results cannot become stage artifacts.
+
+## 6. Change one stage instruction and rerun
+
+Copy [stage_instructions.json](stage_instructions.json) in your editor to `scripts/exercise-00a/results/ex08-revised-instructions.json`. Change one instruction, such as asking analysis to explicitly map the server-established caller to the owner of the accessed resource. Keep the model, corpus, and repetitions the same.
+
+```console
+python scripts/exercise-08/deepagent_sast_demo.py --instructions scripts/exercise-00a/results/ex08-revised-instructions.json --output scripts/exercise-00a/results/ex08-revised.json
 ```
 
-### 4. Multi-Step Analysis (Optional)
-Add in a new step that utilizes the output from the initial prompt as input to a new call to for report generation. This can be done in the current script or by creating a new script that takes specific input.
+Compare the two JSON reports. Did completion, context coverage, or the findings change? Did the change improve the evidence, or just the wording? This benchmark has two related cases and one expected finding. Use it to diagnose stages. Repeat before attributing changes to a prompt. More tool choices and stages create more opportunities to gather evidence and more ways to fail.
 
-### 5. Custom Tools (Optional)
-Use [Exercise 04a](../exercise-04a/INSTRUCTIONS.md) to review a constrained tool and its tests before wiring in a new capability.
+To inspect a freshly generated run without validation, use a separate filename.
 
-The default demo mounts the VTM clone and its bundled skills read-only. DeepAgents uses in-memory state at `/scratch/` for its own artifacts. Use the dedicated training checkout and keep credentials and unrelated files outside the mounted roots. Virtual path checks and tool restrictions supplement an isolated training environment.
+```console
+python scripts/exercise-08/deepagent_sast_demo.py --modes no-validation --output scripts/exercise-00a/results/ex08-candidates.json
+```
 
-The standalone file and directory helpers are legacy examples. They normalize paths without enforcing a repository boundary and are not registered in this demo. `fetch_url_tool.py` retains the intentionally vulnerable SSRF example for instructor review in an isolated lab. The default demo does not register it or expose a documentation fetch tool. Supply any required documentation as reviewed local course material.
+## Capabilities and limits
+
+The default workflow has an in-memory DeepAgents backend and a snapshot of three approved source files. It runs no analyzed source and exposes no shell, outbound requests, repository writes, or subagent delegation. The stage middleware filters tools before sending requests to the model and checks again at execution. If the provider supports required tool selection, Python requires an initial read in context and in validation when there are candidates. The model still selects the file. The Exercise 04a reader enforces the path allowlist and size and line limits. Treat source and tool replies as data. Tool descriptions and skill instructions guide the model. The application code enforces access.
+
+Each stage permits at most three model calls and four source tool requests, with no automatic retries. Python reserves the last turn for the artifact and closes source access. On supported models the harness offers a structured submission tool for context and validation after the initial read. That tool submits data to the contract validator and performs no source operation. With other models the Bedrock adapter may serialize prior tool results as text on the last turn. An oversized tool batch is rejected before execution. Graph recursion is capped at 24 steps. The 70-second stage and 180-second per-case deadlines are checked before and after calls. A synchronous Bedrock request cannot be interrupted by those checks. The course client also uses 5-second connect and 30-second socket read timeouts. Local reports are used for observability.
+
+## Optional instructor walkthrough with VTM
+
+The larger VTM Django application remains a static review target. Use a dedicated trusted checkout under `scripts/exercise-08/repo`. The workflow reviews up to four vetted Python files from one directory and reports missing context. This mode has no benchmark ground truth. Keep credentials out of the selected files, since source evidence may be sent to Bedrock. [Vulnerable Task Manager](https://github.com/redpointsec/vtm)
+
+```console
+python scripts/exercise-08/deepagent_sast_demo.py --vtm-dir scripts/exercise-08/repo/taskManager --vtm-file taskManager_urls.py --vtm-file models.py --output scripts/exercise-00a/results/ex08-vtm.json
+```
+
+These files cover routing and ownership models. The checkout's `views.py` exceeds the shared reader's 32 KiB file limit, so use the walkthrough to discuss which conclusions the selected files can support.
+
+Use the [Django authorization examples](DJANGO_AUTHORIZATION_REFERENCE.md) to walk through ownership checks, queryset scoping, and permissions for writes. The examples are instructor material for the VTM walkthrough and sit outside the benchmark prompts.
+
+The legacy standalone file and directory helpers and the intentionally vulnerable URL fetch lesson remain in Exercise 08 for isolated instructor review. The benchmark and VTM walkthrough share the constrained reader and the same stage policy. The [multi-skill demonstration](../extras/exercise-23/INSTRUCTIONS.md) remains supplemental.
+
+<details>
+<summary>Trainer notes</summary>
+
+Allow 3 minutes for architecture, 7 for inspecting a run, 3 for the failure demo, and 7 for changing an instruction and comparing saved results. If provider access is delayed, use the offline demo and inspect a previously saved run. Compare candidate and final results within one workflow before comparing separate runs. Ask the room to locate the earliest handoff where an error becomes visible, then identify which model decision or Python check should change.
+
+In a reference Nova Micro run, each mode completed one of the two cases. Direct analysis identified the missing receipt check. The orchestrated receipt run stopped on an invalid context artifact. The orchestrated detail run completed, and its validator retained an incorrect finding even after reading the source. Ask students to inspect the route registration and the guard, then explain how a report can cite real lines and still be wrong. In the offline demo, the mock validator rejects a similar claim after rereading the guard.
+
+</details>

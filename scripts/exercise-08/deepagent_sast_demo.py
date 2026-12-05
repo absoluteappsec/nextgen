@@ -1,306 +1,156 @@
-from langchain_aws import ChatBedrockConverse
-from langchain_core.runnables import RunnableLambda
-from dotenv import load_dotenv
-import os
-import git
+"""Run a small, bounded static authorization review and inspect the handoffs."""
 
-from sast_scope import create_review_agent, local_source_backend
+import argparse
+import json
+import sys
+from datetime import UTC, datetime
+from functools import cache
+from hashlib import sha256
+from pathlib import Path
+from uuid import uuid4
 
-load_dotenv()
+EXERCISE_DIR = Path(__file__).resolve().parent
+sys.path[:0] = [str(EXERCISE_DIR.parent / name) for name in ("exercise-04a", "exercise-01a")]
 
-# Git repo setup
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-repo_url = "https://github.com/redpointsec/vtm.git"
-repo_path = os.path.join(SCRIPT_DIR, "repo")
+from course_fixtures import CONTEXT_DIR, ContextManifest
 
-if os.path.isdir(repo_path) and os.path.isdir(os.path.join(repo_path, ".git")):
-    print("Directory already contains a git repository.")
-else:
+from agent_workflow import (
+    CONTRACTS, MODEL_LIMIT, RECURSION_LIMIT, STAGE_SECONDS, TOOL_LIMIT, WORKFLOW_SECONDS,
+    run_workflow, timestamp,
+)
+from baseline_eval import CLIENT_CONFIG, DEFAULT_MODEL, INFERENCE, create_bedrock_model, prepare_bedrock_environment, save_report
+from skill_files import load_skill
+from source_reader import FixtureStore
+from workflow_contracts import SourceRef
+from workflow_metrics import aggregate, fixture_truth, score_case, total_usage
+
+INPUT_FILES = ("billing_routes.py", "invoice_policy.py", "operations_policy.py")
+FIXTURE_CASES = ("invoice-detail", "invoice-receipt")
+DEFAULT_INSTRUCTIONS = EXERCISE_DIR / "stage_instructions.json"
+MAX_TOKENS = 1400
+
+
+def load_instructions(path):
+    instructions = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(instructions, dict) or instructions.keys() != CONTRACTS.keys() or any(
+        not isinstance(text, str) or not text.strip() or len(text) > 6000 for text in instructions.values()
+    ):
+        raise ValueError("Instructions need nonempty context, analysis, and validation messages up to 6,000 characters each")
+    return instructions
+
+
+def catalog_ranges(store):
+    ranges = []
+    for entry in store.catalog():
+        # Large optional files can be read in sections. All benchmark files fit in one result.
+        sample = store.read({"artifact": entry.id, "start_line": 1, "end_line": 1})
+        if sample.status == "ok":
+            ranges.append(SourceRef(artifact=entry.id, start_line=1, end_line=sample.total_lines))
+    return ranges
+
+
+def teaching_fixture():
+    manifest = ContextManifest.model_validate_json((CONTEXT_DIR / "context_dataset.json").read_bytes())
+    # Narrow the existing manifest's snapshot to the billing source used here.
+    selected = {item.id: item.file for item in manifest.artifacts if item.file in INPUT_FILES}
+    store = FixtureStore(CONTEXT_DIR / "corpus", "scripts/exercise-02/corpus", selected)
+    ranges = catalog_ranges(store)
+    if len(ranges) != len(INPUT_FILES):
+        raise ValueError("A required billing fixture is missing or inaccessible")
+    cases = [case for case in manifest.cases if case.id in FIXTURE_CASES]
+    if len(cases) != len(FIXTURE_CASES):
+        raise ValueError("The Exercise 02 fixture cases are incomplete")
+    return cases, store, ranges
+
+
+def snapshot_hash(store):
+    texts = {key: pair[1].content for key, pair in store.entries.items()}
+    return sha256(json.dumps(texts, sort_keys=True).encode()).hexdigest()
+
+
+def run_benchmark(args, instructions, skill, get_model):
+    if args.vtm_dir:
+        files = {f"vtm-source-{i}": name for i, name in enumerate(args.vtm_file, 1)}
+        if any(not filename.endswith(".py") for filename in files.values()):
+            raise ValueError("Select only Python files for the VTM source review")
+        store = FixtureStore(args.vtm_dir, "vtm", files)
+        if len(catalog_ranges(store)) != len(files):
+            raise ValueError("Select readable regular Python files directly under the trusted VTM source directory")
+        task = {"assignment": "Trace authorization for one protected operation in the selected Django source. "
+                              "Treat unprovided routing or control implementations as missing evidence."}
+        return [run_workflow(str(uuid4()), "orchestrated", task, store, instructions, skill, get_model)], snapshot_hash(store)
+
+    cases, store, ranges = teaching_fixture()
+    reports = []
+    for mode in args.modes:
+        for _ in range(args.runs):
+            for case in cases:
+                truth = fixture_truth(case)
+                curated = [ref for ref in ranges if ref.artifact in truth["relevant_artifacts"]]
+                task = {"assignment": case.description, **case.sample.model_dump(exclude_none=True)}
+                run = run_workflow(str(uuid4()), mode, task, store, instructions, skill, get_model, curated=curated)
+                run.update(case_id=case.id, ground_truth=truth, scores=score_case(run, truth, ranges))
+                reports.append(run)
+    benchmark_inputs = {"manifest": [case.model_dump(mode="json") for case in cases], "snapshot": snapshot_hash(store)}
+    return reports, sha256(json.dumps(benchmark_inputs, sort_keys=True).encode()).hexdigest()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--modes", nargs="+", default=["direct", "orchestrated"], choices=["direct", "orchestrated", "no-validation"])
+    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--instructions", type=Path, default=DEFAULT_INSTRUCTIONS)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--vtm-dir", type=Path, help="Directory inside a dedicated, trusted VTM checkout")
+    parser.add_argument("--vtm-file", action="append", default=[], help="Basename of a vetted VTM Python file, repeat up to four times")
+    args = parser.parse_args(argv)
+    if not 1 <= args.runs <= 5 or len(set(args.modes)) != len(args.modes):
+        parser.error("Use one to five repetitions and select each mode only once")
+    if bool(args.vtm_dir) != bool(args.vtm_file) or len(set(args.vtm_file)) != len(args.vtm_file) or len(args.vtm_file) > 4:
+        parser.error("Supply a VTM source directory and one to four distinct Python basenames together")
+    output_dir = EXERCISE_DIR.parent / "exercise-00a" / "results"
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    output = args.output or output_dir / f"exercise-08-{stamp}-{uuid4().hex[:8]}.json"
+    if output.exists():
+        parser.error("Use a fresh report filename")
     try:
-        repo = git.Repo.clone_from(repo_url, repo_path)
-        print(f"Repository cloned into: {repo_path}")
-    except Exception as e:
-        print(f"An error occurred while cloning the repository: {e}")
+        instructions = load_instructions(args.instructions)
+        skill = load_skill(EXERCISE_DIR / "skills" / "broken-access-control").body
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
 
-# LLM setup
-llm = ChatBedrockConverse(
-    model_id="qwen.qwen3-coder-30b-a3b-v1:0",
-    temperature=0.6,
-)
+    # Same course profile and client defaults. Allow more output for the stage schemas.
+    prepare_bedrock_environment(None)
+    configuration = {"model_id": args.model, "inference": {**INFERENCE, "max_tokens": MAX_TOKENS}, "client": CLIENT_CONFIG}
+    @cache
+    def get_model():
+        return create_bedrock_model(args.model, None).model_copy(update={"max_tokens": MAX_TOKENS})
 
-# Skills setup — loaded into each agent's context as domain expertise
-skills_dir = os.path.join(SCRIPT_DIR, "skills")
-filesystem_backend = local_source_backend(repo_path, skills_dir)
-
-print(f"Repo path: {repo_path}")
-print(f"Skills directory: {skills_dir}")
-for skill_name in os.listdir(skills_dir):
-    skill_path = os.path.join(skills_dir, skill_name, "SKILL.md")
-    if os.path.exists(skill_path):
-        print(f"  - {skill_name}")
-
-# --- Prompt 1: Context Collection ---
-prompt_collect_context = """You are a security engineer performing reconnaissance on a Python/Django codebase.
-Your ONLY job is to collect and organize code context relevant to access control.
-Do NOT perform any security analysis yet. Just gather the facts.
-
-### What to Collect
-1. **Routing & URL configuration** — Find all URL config files (urls.py). List every route and the view it maps to.
-2. **Views & API endpoints** — Read every view function and class-based view. Note which ones have authentication/authorization decorators and which do NOT.
-3. **Middleware** — Find and read all middleware classes, especially anything related to auth, sessions, or permissions.
-4. **Models with ownership** — Identify models that have a user/owner foreign key or any field that ties data to a specific user.
-5. **Permission classes & decorators** — Find all custom permission checks, decorators (login_required, permission_required, user_passes_test), and mixins (LoginRequiredMixin, PermissionRequiredMixin, etc.).
-6. **Direct object lookups** — Find places where objects are fetched by ID from request parameters (GET/POST params, URL kwargs) without verifying the requesting user owns or has access to that object.
-
-### Output Format
-Produce a structured inventory in markdown:
-- For each view/endpoint: the route, the view, what auth/authz is applied (or "NONE"), and whether it does object-level ownership checks.
-- For each model with ownership: the model name, the ownership field, and which views query it.
-- List any middleware that enforces access control globally.
-
-Do NOT make security judgments. Just collect the raw facts.
-"""
-
-# --- Prompt 2: Analysis & Review Plan ---
-prompt_analysis_plan = """You are a security engineer analyzing a Python/Django codebase for
-OWASP 2025 A01: Broken Access Control vulnerabilities.
-
-You have already collected a context inventory of the codebase (routes, views, models,
-middleware, permissions). Your job is to build an **adaptive review plan** — not a static
-checklist. Use the context inventory to decide which checks are relevant and which are not.
-
-### Step 1: Triage the Context
-
-Before running any checks, read the context inventory and answer these questions:
-- Does the app use Django REST Framework, plain Django views, or both?
-- Are there API endpoints that return JSON, or only template-rendered HTML views?
-- Is there global authentication middleware, or is auth enforced per-view?
-- Are there models with user/owner foreign keys?
-- Does the app have an admin interface or admin-only views?
-- Is there any CORS configuration (django-cors-headers, custom middleware)?
-- Does the app use sequential integer PKs or UUIDs for sensitive models?
-
-Use your answers to ADD relevant checks and REMOVE irrelevant ones below.
-
-### Step 2: Run Each Discrete Check
-
-Evaluate each sub-category independently. For each one, determine if it applies to this
-codebase based on the context, then either run the check or mark it as NOT_APPLICABLE.
-
-#### Check 1: Missing Authentication (CWE-862)
-Views/endpoints that should require login but do not have @login_required,
-LoginRequiredMixin, or permissions.IsAuthenticated.
-- SKIP IF: Global auth middleware forces login on all views.
-- ADD IF: The app mixes public and private views without a clear pattern.
-
-#### Check 2: Insecure Direct Object References / IDOR (CWE-639)
-Objects fetched by user-supplied ID (URL kwargs, GET/POST params) without verifying the
-requesting user owns or has access to that object.
-- SKIP IF: All querysets are globally filtered by request.user with no pk lookups.
-- ADD IF: Models have owner/user FKs and views do .get(pk=id) without ownership filtering.
-
-#### Check 3: Privilege Escalation (CWE-269)
-Endpoints where a regular user could perform admin-only actions, or an unauthenticated
-user could act as authenticated.
-- SKIP IF: There are no admin-only or role-gated views in the app.
-- ADD IF: There are views that check is_staff/is_superuser or use group-based permissions.
-
-#### Check 4: Missing Function-Level Access Control (CWE-285)
-POST/PUT/DELETE operations that lack authorization checks even when the corresponding
-GET endpoint is protected.
-- SKIP IF: All state-changing views have the same decorators as their read counterparts.
-- ADD IF: Views handle multiple HTTP methods and only check auth on GET.
-
-#### Check 5: Parameter Tampering
-Request parameters (URL params, form fields, JSON body) used to set ownership or access
-another user's resources without server-side validation. For example, a hidden form field
-for user_id that the server trusts instead of using request.user.
-- SKIP IF: All ownership is derived from request.user / auth token.
-- ADD IF: Create/update views accept a user or owner field from client input.
-
-#### Check 6: CORS Misconfiguration
-Overly permissive Access-Control-Allow-Origin settings that could allow unauthorized
-cross-origin API access.
-- SKIP IF: The app has no API endpoints, or no CORS configuration exists (same-origin only).
-- ADD IF: django-cors-headers is installed or custom CORS middleware/headers are present.
-
-#### Check 7: Forced Browsing
-Admin or restricted pages accessible by guessing or manipulating URLs without proper
-server-side authorization checks.
-- SKIP IF: There are no admin-only URL patterns or all are behind auth middleware.
-- ADD IF: There are URL patterns like /admin/, /manage/, /dashboard/ that rely on
-  obscurity rather than access control.
-
-#### Check 8: Default-Allow Posture
-Access is granted by default rather than denied by default. The app should require explicit
-grants rather than assuming access is allowed unless denied.
-- SKIP IF: Global middleware enforces deny-by-default.
-- ADD IF: New views are accessible by default and auth is opt-in via decorators.
-
-#### Additional Checks (Add Based on Context)
-If the context inventory reveals patterns not covered above, add new checks. Examples:
-- If DRF is used: check for missing or misconfigured DEFAULT_PERMISSION_CLASSES in settings.
-- If the app uses Django groups: check if group membership is verified before privileged ops.
-- If there are file upload/download views: check if file access is gated by ownership.
-- If the app has API token auth: check if tokens are scoped appropriately.
-
-### Step 3: Output Format
-
-Produce a review plan in JSON with each check as its own section:
-```json
-{{
-  "context_summary": "2-3 sentences summarizing what the app does and how auth works",
-  "checks": [
-    {{
-      "check_id": "check_1_missing_auth",
-      "name": "Missing Authentication",
-      "cwe": "CWE-862",
-      "status": "APPLICABLE | NOT_APPLICABLE",
-      "reason_for_status": "Why this check applies or does not apply to this codebase",
-      "findings": [
-        {{
-          "file": "file path",
-          "location": "function/class name and line range",
-          "observation": "What you observed in the code",
-          "severity": "critical | high | medium | low",
-          "confidence": "high | medium | low",
-          "needs_validation": "What specifically should be verified in the next step"
-        }}
-      ]
-    }}
-  ],
-  "additional_checks": [
-    {{
-      "check_id": "descriptive_id",
-      "name": "Name of the check",
-      "cwe": "CWE number if applicable",
-      "reason_added": "Why this check was added based on the context",
-      "findings": []
-    }}
-  ]
-}}
-```
-
-Be specific. Cite exact file paths, function names, and line numbers.
-Do NOT pad findings — only report patterns you actually see evidence for.
-If a check is NOT_APPLICABLE, its findings array should be empty.
-"""
-
-# --- Prompt 3: Review & Validation ---
-prompt_review_validate = """You are a senior security engineer performing final validation
-of potential OWASP 2025 A01: Broken Access Control findings in a Python/Django codebase.
-
-You have a list of suspected findings from a prior analysis. For EACH finding, you must:
-
-### Validation Steps
-1. **Re-read the code** — Go back to the exact file and location cited. Read the full function/class, not just a snippet.
-2. **Trace the full request path** — Follow the request from URL routing through middleware, through the view, to the database query. Check if access control is enforced at ANY layer (middleware, decorator, view logic, queryset filtering).
-3. **Check for indirect protections** — Is there global middleware that enforces auth? Does the queryset filter by the current user even without an explicit check? Is the view behind a protected URL namespace?
-4. **Challenge the finding** — Ask: "Could an attacker actually exploit this?" If the answer is no because of a protection you missed, downgrade or dismiss the finding.
-5. **Confirm or reject** — Mark each finding as CONFIRMED, DOWNGRADED, or FALSE_POSITIVE with an explanation.
-
-### Output Format
-Produce a final report in JSON:
-```json
-{{
-  "validated_findings": [
-    {{
-      "original_finding": "Brief description from the analysis plan",
-      "status": "CONFIRMED | DOWNGRADED | FALSE_POSITIVE",
-      "evidence": "The specific code/logic that confirms or refutes the finding",
-      "exploit_scenario": "If CONFIRMED: how an attacker would exploit this, step by step",
-      "remediation": "If CONFIRMED: specific code change recommended",
-      "severity": "critical | high | medium | low | informational"
-    }}
-  ],
-  "overall_assessment": {{
-    "total_confirmed": 0,
-    "total_downgraded": 0,
-    "total_false_positives": 0,
-    "risk_rating": "critical | high | medium | low",
-    "summary": "2-3 sentence summary of the access control posture"
-  }}
-}}
-```
-
-Be ruthless about false positives. A finding with no realistic exploit path is not a finding.
-"""
-
-
-# ------------------------------------------------------------------------------
-# Step Factory (follows audit.py LCEL pattern)
-# ------------------------------------------------------------------------------
-def new_step(name: str, system_prompt: str):
-    agent = create_review_agent(llm, system_prompt, filesystem_backend)
-
-    def _run_step(input_text: str) -> str:
-        print(f"\n[{name.upper()} STEP INPUT]\n", input_text)
-        print(f"\n[{name.upper()}] Running (streaming)...")
-
-        final_output = ""
-        tool_calls_made = []
-
-        try:
-            for event in agent.stream(
-                {"messages": [{"role": "user", "content": input_text}]}
-            ):
-                for key, value in event.items():
-                    if "Middleware" in key:
-                        continue
-                    if isinstance(value, dict) and "messages" in value:
-                        for msg in value["messages"]:
-                            if hasattr(msg, "tool_calls") and msg.tool_calls:
-                                for tc in msg.tool_calls:
-                                    tool_calls_made.append(tc["name"])
-                                    print(f"  -> {tc['name']}")
-                            elif hasattr(msg, "content") and msg.content:
-                                final_output = msg.content
-
-        except Exception as e:
-            error_type = type(e).__name__
-            print(f"\n[{name.upper()}] ERROR: {error_type}")
-            print(f"  Message: {str(e)[:200]}...")
-            print(f"  Tools called before error: {tool_calls_made}")
-
-            if not final_output:
-                final_output = (
-                    f"[TIMEOUT ERROR]\n"
-                    f"The agent timed out before completing.\n"
-                    f"Tools called: {', '.join(tool_calls_made) or 'none'}\n"
-                )
-
-        print(f"\n[{name.upper()} STEP RESULT]\n", final_output)
-
-        steps_dir = os.path.join(SCRIPT_DIR, "steps")
-        os.makedirs(steps_dir, exist_ok=True)
-        with open(os.path.join(steps_dir, f"{name}.txt"), "w") as fh:
-            fh.write(final_output)
-
-        return final_output
-
-    return RunnableLambda(_run_step)
-
-
-# ------------------------------------------------------------------------------
-# LCEL Chain — Context Collection | Analysis Plan | Review & Validation
-# ------------------------------------------------------------------------------
-collect_step = new_step(name="collect_context", system_prompt=prompt_collect_context)
-analyze_step = new_step(name="analysis_plan", system_prompt=prompt_analysis_plan)
-validate_step = new_step(name="review_validate", system_prompt=prompt_review_validate)
-
-full_chain = (
-    RunnableLambda(lambda task: task)
-    | collect_step
-    | analyze_step
-    | validate_step
-)
+    try:
+        runs, fingerprint = run_benchmark(args, instructions, skill, get_model)
+        metrics = {mode: aggregate([run for run in runs if run["mode"] == mode])
+                   for mode in dict.fromkeys(run["mode"] for run in runs)}
+        report = {
+            "timestamp": timestamp(), "dataset_sha256": fingerprint, "configuration": configuration,
+            "limits": {"models_per_stage": MODEL_LIMIT, "tools_per_stage": TOOL_LIMIT, "stage_seconds": STAGE_SECONDS,
+                       "workflow_seconds": WORKFLOW_SECONDS, "recursion_limit": RECURSION_LIMIT},
+            "instructions": instructions, "skill_sha256": sha256(skill.encode()).hexdigest(),
+            "contracts": {key: value.model_json_schema() for key, value in CONTRACTS.items()},
+            "metrics": metrics, "runs": runs,
+        }
+        for run in runs:
+            run["model_configuration"] = configuration
+            run["token_usage"] = total_usage(run["stages"])
+            stages = ", ".join(f"{stage['stage']}={stage['error'] or stage['status']}" for stage in run["stages"])
+            print(f"{run['mode']} | {run.get('case_id', 'vtm')} | {run['status']} | {stages}")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        save_report(output, report)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(metrics, indent=2))
+    print(f"Saved {output}")
 
 
 if __name__ == "__main__":
-    print("DeepAgent SAST Demo — A01:2025 Broken Access Control")
-    print("=" * 60)
-
-    full_chain.invoke(
-        "Explore the codebase and collect a full access control inventory. "
-        "Start with the directory structure, then read all relevant files."
-    )
+    main()
