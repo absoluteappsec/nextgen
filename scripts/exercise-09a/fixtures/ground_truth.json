@@ -1,0 +1,17 @@
+{
+  "upload_worker": {
+    "version_status": "affected_version",
+    "contextual_exposure": "exposure_supported",
+    "reason": "The upload route, untrusted archive, extract_bundle call, enabled link preservation, and stated configuration satisfy the fictional advisory prerequisites."
+  },
+  "worker_snapshot": {
+    "version_status": "affected_version",
+    "contextual_exposure": "exposure_unresolved",
+    "reason": "Startup establishes that the library is present. It says nothing about archive extraction, routing, plugins, or deployment controls."
+  },
+  "updated_worker": {
+    "version_status": "unaffected_version",
+    "contextual_exposure": "not_applicable",
+    "reason": "Release 1.5.0 is at the exclusive upper bound. The same call remains visible, but this advisory's affected range does not include the deployment."
+  }
+}

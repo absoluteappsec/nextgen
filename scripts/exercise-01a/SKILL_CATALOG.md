@@ -11,7 +11,7 @@ These are optional walkthroughs. Use one applicable methodology and agree on an 
 | [Security reporting](../extras/exercise-23/skills/security-report/SKILL.md) | Turn supported findings into a structured report. | Inline JSON format, severity guidance, and quality checks. Use only after gathering evidence. |
 | [Authorization review](skills/authorization-review/SKILL.md) | Trace caller identity, permissions, and protected operations. | Choose the linked Django or Express reference based on the code. |
 | [Application discovery](skills/application-discovery/SKILL.md) | Extract a partial route inventory from selected local source files. | Read-only Python script and an inert source fixture. |
-| [XSS evidence review](skills/xss-evidence-review/SKILL.md) | Review the evidence behind an XSS claim from an explicitly authorized course lab. | Instructor-supplied HTTP observations and Playwright artifacts from the separate Exercise 09 methodology. |
+| [XSS evidence review](skills/xss-evidence-review/SKILL.md) | Review the evidence behind an XSS claim from an explicitly authorized course lab. | [Exercise 09](../exercise-09/INSTRUCTIONS.md) compares loopback HTTP evidence with a simulated browser artifact or an optional Playwright run. |
 
 ## Walkthrough · Route inventory from source
 

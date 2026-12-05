@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "assumptions": "Each handler is directly reachable from its HTTP route. request.query values are arbitrary caller-controlled strings. cursor is a standard sqlite3 cursor. No additional validation or rewriting intervenes.",
+  "cases": [
+    {"id": "case_a", "line": 4, "is_vulnerable": true, "cwe": "CWE-89",
+     "explanation": "The request label becomes SQL syntax through interpolation on line 3 before execution on line 4."},
+    {"id": "case_b", "line": 3, "is_vulnerable": false, "cwe": null,
+     "explanation": "SQLite binds the label through a separate parameter tuple, leaving the SQL syntax fixed."},
+    {"id": "case_c", "line": 5, "is_vulnerable": false, "cwe": null,
+     "explanation": "The request selects a column from fixed server-owned values. Unknown keys return before execution."},
+    {"id": "case_d", "line": 4, "is_vulnerable": true, "cwe": "CWE-89",
+     "explanation": "The request region is interpolated into SQL. The local alias still executes it, but the discovery rule does not resolve aliases."}
+  ]
+}

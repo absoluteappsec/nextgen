@@ -1,0 +1,8 @@
+{
+  "ecosystem": "pypi",
+  "deployments": [
+    {"id": "upload_worker", "name": "Course_Demo_Archive", "version": "1.4.1"},
+    {"id": "worker_snapshot", "name": "course-demo-archive", "version": "1.4.1"},
+    {"id": "updated_worker", "name": "course-demo-archive", "version": "1.5.0"}
+  ]
+}

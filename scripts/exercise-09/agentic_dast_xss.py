@@ -1,103 +1,175 @@
-from deepagents import create_deep_agent
-from langchain_aws import ChatBedrockConverse
-from pydantic import BaseModel, Field
-from langchain.tools import BaseTool
-from typing import Optional, Type
-from langchain_core.callbacks.manager import CallbackManagerForToolRun
-from dotenv import load_dotenv
-import httpx
+"""Collect a bounded HTTP observation from the bundled loopback course fixture."""
+
+import argparse
 import json
+import re
+import sys
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from inspect import getsource
+from pathlib import Path
+from threading import Thread
+from time import monotonic
+from uuid import uuid4
 
-load_dotenv()
+import httpx
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE.parent / "exercise-01a")]
+
+from course_evidence import DECISION_FORMAT, EVIDENCE_MAX_TOKENS, numbered, review
+from baseline_eval import bedrock_invoker
+from evaluation import Sample
+from skill_files import load_skill
+
+LAB_PATH = "/lesson/reflection"
+DEFAULT_MODEL = "us.amazon.nova-2-lite-v1:0"
+MAX_BYTES = 4096
+HTTP_SECONDS = 3
+HYPOTHESIS = "The caller can control which JavaScript instructions the lesson fixture executes."
 
 
-class HttpInput(BaseModel):
-    req: str = Field(description="data to send with the request, example: {'url': 'http://example.com/path', 'method': 'GET', 'data': {}}")
+def interaction_path(marker):
+    if re.fullmatch(r"course-[a-f0-9]{12}", marker) is None:
+        raise ValueError("Invalid course marker")
+    return f"{LAB_PATH}?marker={marker}"
 
 
-class HttpTool(BaseTool):
-    name: str = "http_tool"
-    description: str = "Useful for when you need to make a request to a url. Can be used for GET and POST requests."
-    args_schema: Type[HttpInput] = HttpInput
+def fixture_html(marker):
+    interaction_path(marker)
+    # The lesson page owns this script. The input is a validated alphanumeric identifier.
+    return "\n".join((
+        "<!doctype html><meta charset='utf-8'>",
+        "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; "
+        "script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">",
+        "<title>Course reflection fixture</title>",
+        f"<p id='marker'>{marker}</p>",
+        "<script>alert(document.getElementById('marker').textContent)</script>",
+    ))
 
-    def _run(
-        self, req: str, run_manager: Optional[CallbackManagerForToolRun] = None
-    ) -> str:
-        """Use the tool."""
-        data = json.loads(req)
-        print(f"Making {data['method']} request to {data['url']} with data: {data['data'] if 'data' in data else 'N/A'}")
+
+@contextmanager
+def local_fixture(marker):
+    """Own both the loopback listener and the only permitted request."""
+    path = interaction_path(marker)
+    body = fixture_html(marker).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(HTTP_SECONDS)
+            super().setup()
+
+        def do_GET(self):
+            if self.path != path:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
         try:
-            if data["method"].upper() == "POST":
-                response = httpx.post(data["url"], data=data["data"])
-            else:
-                response = httpx.get(data["url"])
-            headers = str(response.headers)
-            body = response.text
-            status = response.status_code
-            return f"Status Code: {status}\nHeaders:\n{headers}\n\nBody:\n{body}"
-        except Exception as e:
-            return f"HTTP request failed: {str(e)}"
-
-    async def _arun(
-        self, url: str, method: str = "GET", data: Optional[dict] = None, run_manager: Optional[CallbackManagerForToolRun] = None
-    ) -> str:
-        raise NotImplementedError("http_tool does not support async")
+            yield httpx.URL(f"http://127.0.0.1:{server.server_port}{path}")
+        finally:
+            server.shutdown()
+            thread.join()
 
 
-# Define tools and LLM
-tools = [HttpTool()]
-llm = ChatBedrockConverse(
-    #model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    model_id="qwen.qwen3-coder-30b-a3b-v1:0",
-    temperature=0.6,
-)
+def collect_response(client, url, authorized, marker):
+    """Stream the one authorized GET. A redirect remains an HTTP observation."""
+    if (url != authorized or url.scheme != "http" or url.host != "127.0.0.1"
+            or url.raw_path != interaction_path(marker).encode() or url.userinfo or url.fragment):
+        raise ValueError("Target is outside the course fixture")
+    result = {"request": str(url), "marker": marker, "observation_type": "http_response",
+              "status": "unresolved", "http_status": None, "reflected": None, "body": None}
+    deadline = monotonic() + HTTP_SECONDS
+    try:
+        with client.stream("GET", url, follow_redirects=False) as response:
+            result["http_status"] = response.status_code
+            if response.is_redirect:
+                return {**result, "reason": "Redirect not followed"}
+            if response.status_code != 200:
+                return {**result, "reason": "Unexpected HTTP status"}
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                return {**result, "reason": "Encoded response not inspected"}
+            body = bytearray()
+            for chunk in response.iter_raw():
+                if monotonic() >= deadline:
+                    return {**result, "reason": "HTTP deadline exceeded"}
+                if len(body) + len(chunk) > MAX_BYTES:
+                    return {**result, "reason": "Response exceeded the inspection limit"}
+                body.extend(chunk)
+            if monotonic() >= deadline:
+                return {**result, "reason": "HTTP deadline exceeded"}
+    except httpx.HTTPError as exc:
+        return {**result, "status": "execution_failure", "reason": type(exc).__name__}
+    text = body.decode("utf-8", errors="replace")
+    return {**result, "status": "observed", "reflected": marker in text, "body": text}
 
-# System prompt - clean, no ReAct boilerplate
-system_prompt = """You are an agent designed to confirm whether an HTTP request and response is vulnerable to cross-site scripting by analyzing HTTP responses using a multi-step reasoning process.
 
-### Analysis Process
-1. **Initial Request**: Make an HTTP request to the provided URL using the specified method (GET or POST).
-2. **Response Analysis**: Analyze the response for possible XSS in the following locations:
-   - Headers: (str) The headers of the response
-   - Body: (str) The body of the response
-3. **Final Response**: Return the relevant information from the HTTP request.
+def observe_http():
+    marker = f"course-{uuid4().hex[:12]}"
+    try:
+        with local_fixture(marker) as authorized:
+            with httpx.Client(timeout=HTTP_SECONDS, trust_env=False, follow_redirects=False) as client:
+                return collect_response(client, authorized, authorized, marker)
+    except OSError as exc:
+        return {"observation_type": "http_response", "marker": marker, "status": "execution_failure",
+                "reason": type(exc).__name__}
 
-You have access to an HTTP tool that can make requests to URLs. It can handle both GET and POST requests.
 
-### Output Format
-Your final response must include:
-- URL: (str) The URL of the request
-- Parameters: (str) The parameters sent with the request
-- XSS: (str) Any identified XSS vulnerabilities (Yes or No)
-- Justification: (str) A brief justification ONLY if XSS is confirmed
+def interpret(report, model_id):
+    if report["http"]["status"] != "observed":
+        return {"model_id": model_id, "status": "not_run", "decision": None,
+                "reason": "HTTP evidence was unavailable. The hypothesis remains unresolved."}
+    skill = load_skill(HERE.parent / "exercise-01a/skills/xss-evidence-review")
+    interpretation = """Assess who controls the JavaScript instructions, not the value shown in an alert.
+Supported requires evidence that the caller supplies executable instructions.
+Reject the hypothesis if the fixture constrains input to a marker and a fixed first-party
+script reads and displays it as text. Use unresolved if that distinction is unclear.
+An HTTP body shows source text. Only a live browser observation records execution.
+A simulated event illustrates correlation and is not runtime evidence.
 """
+    invoke = bedrock_invoker(model_id, skill.body + "\n" + interpretation + DECISION_FORMAT,
+                             max_tokens=EVIDENCE_MAX_TOKENS)
+    artifact = "observations.json"
+    evidence = json.dumps(report, indent=2)
+    fixture_id = "fixture-source.py"
+    fixture_source = "\n\n".join(getsource(function).strip() for function in (interaction_path, fixture_html))
+    sample = Sample(
+        source_code=numbered(evidence),
+        context=numbered(fixture_source),
+        assumptions="The numbered Python excerpt is the fixture source. "
+                    "A record labeled simulated is teaching data.",
+        question=f"Assess candidate xss-hypothesis: {HYPOTHESIS} Cite evidence as {artifact}. "
+                 f"Cite the fixture source as {fixture_id}. A settled decision must cite the fixture source.",
+    )
+    return {
+        "model_id": model_id,
+        **review(invoke, sample, "xss-hypothesis", {artifact: evidence, fixture_id: fixture_source},
+                 required_artifact=fixture_id),
+    }
 
-# Create DeepAgent
-agent = create_deep_agent(
-    model=llm,
-    tools=tools,
-    system_prompt=system_prompt,
-)
 
-
-def run_agent(url: str) -> dict:
-    """
-    Analyze the given URL using the agent and return the result.
-    """
-    response = agent.invoke({
-        "messages": [{"role": "user", "content": url}]
-    })
-    return response
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", action="store_true", help="Ask Bedrock to review the captured evidence")
+    parser.add_argument("--model-id", default=DEFAULT_MODEL)
+    args = parser.parse_args(argv)
+    observation = observe_http()
+    result = {"hypothesis": HYPOTHESIS, "http": observation}
+    if args.model:
+        result["model_interpretation"] = interpret(result, args.model_id)
+    print(json.dumps(result, indent=2))
+    return int(observation["status"] == "execution_failure")
 
 
 if __name__ == "__main__":
-    # Example input for POST request
-    url = "https://vtm.rdpt.dev/taskManager/login/"
-    method = "POST"
-    data = {"username": "admin", "password": "admin"}
-    post_input = f"Test this endpoint for XSS: URL={url}, Method={method}, Data={data}"
-
-    result = agent.invoke({
-        "messages": [{"role": "user", "content": post_input}]
-    })
-    print(result["messages"][-1].content)
+    raise SystemExit(main())

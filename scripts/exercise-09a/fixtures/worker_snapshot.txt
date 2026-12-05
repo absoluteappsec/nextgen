@@ -1,0 +1,7 @@
+Available evidence: a startup excerpt only. Routes, dynamically loaded plugins,
+and extraction configuration are absent from the supplied snapshot.
+
+import course_demo_archive
+
+def ready():
+    return course_demo_archive.__version__

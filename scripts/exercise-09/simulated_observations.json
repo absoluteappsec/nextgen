@@ -1,0 +1,22 @@
+{
+  "http": {
+    "source": "simulated",
+    "request": "http://127.0.0.1:12345/lesson/reflection?marker=course-1a2b3c4d5e6f",
+    "marker": "course-1a2b3c4d5e6f",
+    "observation_type": "http_response",
+    "status": "observed",
+    "http_status": 200,
+    "reflected": true,
+    "body": "<p id='marker'>course-1a2b3c4d5e6f</p><script>alert(document.getElementById('marker').textContent)</script>"
+  },
+  "browser": {
+    "source": "simulated",
+    "status": "simulated",
+    "render_mode": "captured_http_body",
+    "document_url": "about:blank",
+    "events": [
+      {"type": "alert", "message": "Welcome", "interaction": "http://127.0.0.1:12345/lesson/reflection?marker=course-1a2b3c4d5e6f"},
+      {"type": "alert", "message": "course-1a2b3c4d5e6f", "interaction": "http://127.0.0.1:12345/lesson/reflection?marker=course-1a2b3c4d5e6f"}
+    ]
+  }
+}

@@ -129,15 +129,19 @@ def unique_json_object(fields: list[tuple[str, object]]) -> dict:
     return result
 
 
-def validate_response(response: ModelResponse | None) -> Prediction:
-    """Reject incomplete or ambiguous output before reading the binary answer."""
+def response_json(response: ModelResponse | None) -> object:
+    """Reject incomplete or ambiguous output before validating the task contract."""
     if response is None or not isinstance(response.text, str) or not response.text.strip():
         raise ValueError("Model returned no text")
     if response.stop_reason is not None and not isinstance(response.stop_reason, str):
         raise ValueError("Model returned a non-text stop reason")
     if response.stop_reason not in (None, "end_turn", "stop_sequence"):
         raise ValueError(f"Unexpected model stop reason: {response.stop_reason}")
-    return Prediction.model_validate(json.loads(response.text, object_pairs_hook=unique_json_object))
+    return json.loads(response.text, object_pairs_hook=unique_json_object)
+
+
+def validate_response(response: ModelResponse | None) -> Prediction:
+    return Prediction.model_validate(response_json(response))
 
 
 def classify(predicted: bool, expected: bool) -> Outcome:

@@ -1,211 +1,95 @@
-from deepagents import create_deep_agent
-from langchain_aws import ChatBedrockConverse
-from pydantic import BaseModel, Field
-from langchain.tools import BaseTool
-from typing import Optional, Type
-from langchain_core.callbacks.manager import CallbackManagerForToolRun
-from dotenv import load_dotenv
-from playwright.sync_api import sync_playwright
-from pathlib import Path
-import html
+"""Compare HTTP evidence with simulated or optional Playwright observations."""
+
+import argparse
 import json
-import time
-import urllib.parse
 
-load_dotenv()
+from agentic_dast_xss import DEFAULT_MODEL, HERE, HYPOTHESIS, fixture_html, interpret, observe_http
 
-SCREENSHOT_DIR = Path(__file__).parent / "steps"
-SCREENSHOT_DIR.mkdir(exist_ok=True)
+BROWSER_MS = 5000
 
 
-class BrowserInput(BaseModel):
-    req: str = Field(description="data to send with the request, example: {'url': 'http://example.com/path', 'method': 'GET', 'data': {}}")
+def correlate(interaction, events):
+    """Require the marker and the interaction associated with the browser page."""
+    return [
+        event for event in events
+        if event["type"] == "alert" and event["message"] == interaction["marker"]
+        and event["interaction"] == interaction["request"]
+    ]
 
 
-class BrowserTool(BaseTool):
-    name: str = "browser_tool"
-    description: str = (
-        "Useful for when you need to load a url in a real browser to check for XSS. "
-        "Renders the response and executes any JavaScript in it, so a triggered "
-        "alert()/confirm()/prompt() popup confirms the payload actually fired. "
-        "Can be used for GET and POST requests."
-    )
-    args_schema: Type[BrowserInput] = BrowserInput
+def browser_observation(http, start_browser, browser_error, headed=False):
+    result = {"source": "playwright", "status": "unresolved", "events": [], "correlated_events": [],
+              "render_mode": "captured_http_body", "document_url": None}
+    if http["status"] != "observed" or http["body"] != fixture_html(http["marker"]):
+        return {**result, "reason": "Expected local fixture response is unavailable"}
+    events = result["events"]
+    try:
+        with start_browser() as playwright:
+            browser = playwright.chromium.launch(headless=not headed, timeout=BROWSER_MS)
+            try:
+                context = browser.new_context(offline=True, service_workers="block")
+                context.route("**/*", lambda route: route.abort())
+                page = context.new_page()
+                result["document_url"] = page.url
 
-    def _run(
-        self, req: str, run_manager: Optional[CallbackManagerForToolRun] = None
-    ) -> str:
-        """Use the tool."""
-        data = json.loads(req)
-        url = data["url"]
-        method = data.get("method", "GET").upper()
-        params = data.get("data") or {}
-        print(f"Loading {method} {url} in browser with data: {params if params else 'N/A'}")
+                def on_dialog(dialog):
+                    if len(events) < 8:
+                        events.append({"type": dialog.type, "message": dialog.message[:256],
+                                       "interaction": http["request"], "document_url": page.url})
+                    dialog.dismiss()
 
-        dialogs = []
-
-        def handle_dialog(dialog):
-            dialogs.append({"type": dialog.type, "message": dialog.message})
-            print(f"XSS popup triggered! [{dialog.type}] {dialog.message}")
-            # Pause briefly so the popup is visible in the browser window before it is dismissed.
-            time.sleep(2)
-            dialog.accept()
-
-        screenshot_path = None
-        body = ""
-        status = None
-
-        try:
-            with sync_playwright() as p:
-                browser = p.chromium.launch(headless=False, slow_mo=250)
-                page = browser.new_page()
-                page.on("dialog", handle_dialog)
-
-                try:
-                    if method == "POST":
-                        # Navigate the browser to a real HTML form that POSTs to the target
-                        # so the server response is rendered (and any XSS payload executes)
-                        # exactly as it would for a victim submitting the form.
-                        inputs = "".join(
-                            f'<input type="hidden" name="{html.escape(str(k))}" value="{html.escape(str(v))}">'
-                            for k, v in params.items()
-                        )
-                        form_html = (
-                            f'<html><body><form id="xss-form" method="POST" action="{html.escape(url)}">'
-                            f"{inputs}</form>"
-                            "<script>document.getElementById('xss-form').submit();</script>"
-                            "</body></html>"
-                        )
-                        page.set_content(form_html)
-                        page.wait_for_load_state("networkidle", timeout=15000)
-                    else:
-                        query = urllib.parse.urlencode(params)
-                        full_url = f"{url}?{query}" if query else url
-                        response = page.goto(full_url, wait_until="networkidle", timeout=15000)
-                        status = response.status if response else None
-
-                    page.wait_for_timeout(1000)
-                    body = page.content()
-                except Exception as nav_error:
-                    body = f"Navigation error: {nav_error}"
-
-                screenshot_path = str(SCREENSHOT_DIR / f"xss_{int(time.time() * 1000)}.png")
-                page.screenshot(path=screenshot_path, full_page=True)
+                page.on("dialog", on_dialog)
+                # Render only the exact locally generated HTML on the fresh about:blank page.
+                page.set_content(http["body"], wait_until="load", timeout=BROWSER_MS)
+            finally:
                 browser.close()
-        except Exception as e:
-            return f"Browser request failed: {str(e)}"
-
-        result = {
-            "url": url,
-            "method": method,
-            "status_code": status,
-            "popup_triggered": bool(dialogs),
-            "popups": dialogs,
-            "screenshot": screenshot_path,
-            "body_snippet": body[:3000],
-        }
-        return json.dumps(result)
-
-    async def _arun(
-        self, req: str, run_manager: Optional[CallbackManagerForToolRun] = None
-    ) -> str:
-        raise NotImplementedError("browser_tool does not support async")
+    except (browser_error, OSError) as exc:
+        return {**result, "status": "execution_failure", "reason": type(exc).__name__,
+                "detail": "Chromium launch or rendering failed. Check the optional runtime or use the simulated record."}
+    result["correlated_events"] = correlate(http, events)
+    if result["correlated_events"]:
+        result["status"] = "runtime_observed"
+    return result
 
 
-# Define tools and LLMs.
-tools = [BrowserTool()]
-orchestrator_llm = ChatBedrockConverse(
-    #model_id="qwen.qwen3-coder-30b-a3b-v1:0",
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    temperature=0.6,
-)
-subagent_llm = ChatBedrockConverse(
-    model_id="qwen.qwen3-coder-30b-a3b-v1:0",
-    temperature=0.6,
-)
-
-# Subagent that actually fires a single payload at a single injection point.
-payload_tester_prompt = """You are given ONE candidate injection point (a URL, HTTP method, and
-parameter set) and ONE specific XSS payload already substituted into that parameter set.
-
-### Task
-1. Load the request in the browser tool exactly as given (do not modify the payload).
-2. Inspect the tool result:
-   - popup_triggered / popups: whether a JavaScript dialog actually fired (the strongest evidence of XSS)
-   - body_snippet: whether the payload is reflected unescaped even if no popup fired
-   - screenshot: path to a screenshot of the page at the time it was rendered
-3. Report back ONLY on this single payload/injection point.
-
-### Output Format
-- URL: (str)
-- Parameter: (str) the parameter that carried the payload
-- Payload: (str) the exact payload tested
-- XSS: (str) Yes or No
-- Evidence: (str) "popup" or "reflected-in-body" or "none"
-- Justification: (str) brief justification ONLY if XSS is confirmed
-"""
-
-subagents = [
-    {
-        "name": "xss-payload-tester",
-        "description": (
-            "Tests one specific XSS payload against one specific URL/parameter combination "
-            "using a real browser, and reports whether it triggered a popup or was reflected "
-            "unescaped. Delegate each candidate payload/injection-point pair to a separate "
-            "call of this subagent so payloads are tested independently."
-        ),
-        "system_prompt": payload_tester_prompt,
-        "tools": [BrowserTool()],
-        "model": subagent_llm,
-    },
-]
-
-# System prompt
-system_prompt = """You are a security expert that checks whether a page is vulnerable to cross-site scripting (Reflected, Stored, or DOM-based) using a multi-step reasoning process.
-
-### Analysis Process
-1. **Recon**: Load the provided URL yourself with the browser tool (GET or POST as specified) to see the page, its parameters, and any inline JavaScript.
-2. **Craft Candidates**: Based on that recon, identify candidate injection points (parameters, headers, etc.) and craft one or more XSS payloads to test against each.
-3. **Delegate**: For EACH (injection point, payload) pair, delegate to the `xss-payload-tester` subagent via the `task` tool, passing the exact URL/method/parameters (with the payload substituted in) for it to test. Do this for every candidate — do not test payloads yourself once you have candidates to delegate.
-4. **Aggregate**: Collect the results from all delegated subagent calls and combine them into a single final answer.
-
-You have access to a browser tool that loads a URL in a real, visible browser and executes its JavaScript, and a `task` tool for delegating individual payload tests to the `xss-payload-tester` subagent.
-
-### Output Format
-Your final response must include, for each injection point/payload tested:
-- URL: (str) The URL of the request
-- Parameters: (str) The parameters sent with the request
-- XSS: (str) Any identified XSS vulnerabilities (Yes or No)
-- Justification: (str) A brief justification ONLY if XSS is confirmed, noting whether it was confirmed via a triggered popup or via reflected payload in the response body
-"""
-
-# Create DeepAgent
-agent = create_deep_agent(
-    model=orchestrator_llm,
-    tools=tools,
-    subagents=subagents,
-    system_prompt=system_prompt,
-)
+def observe_browser(http, headed=False):
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return {"source": "playwright", "status": "unavailable", "events": [], "correlated_events": [],
+                "detail": "Playwright is optional. Rerun without --live for the simulated record."}
+    return browser_observation(http, sync_playwright, Error, headed)
 
 
-def run_agent(url: str) -> dict:
-    """
-    Analyze the given URL using the agent and return the result.
-    """
-    response = agent.invoke({
-        "messages": [{"role": "user", "content": url}]
-    })
-    return response
+def simulated_comparison():
+    record = json.loads((HERE / "simulated_observations.json").read_text(encoding="utf-8"))
+    record["browser"]["correlated_events"] = correlate(record["http"], record["browser"]["events"])
+    return record
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true", help="Observe the local fixture with existing Chromium")
+    parser.add_argument("--headed", action="store_true", help="Show the browser window in live mode")
+    parser.add_argument("--model", action="store_true", help="Ask Bedrock to review the evidence")
+    parser.add_argument("--model-id", default=DEFAULT_MODEL)
+    args = parser.parse_args(argv)
+    if args.headed and not args.live:
+        parser.error("--headed requires --live")
+    if args.live:
+        http = observe_http()
+        evidence = {"http": http, "browser": observe_browser(http, args.headed)}
+    else:
+        evidence = simulated_comparison()
+    result = {"hypothesis": HYPOTHESIS, **evidence}
+    if args.model:
+        result["model_interpretation"] = interpret(result, args.model_id)
+    print(json.dumps(result, indent=2))
+    return int(args.live and (
+        evidence["http"]["status"] == "execution_failure"
+        or evidence["browser"]["status"] in {"unavailable", "execution_failure"}
+    ))
 
 
 if __name__ == "__main__":
-    # Example input for POST request
-    url = "https://vtm.rdpt.dev/taskManager/login/"
-    method = "POST"
-    data = {"username": "admin", "password": "admin"}
-    post_input = f"Test this endpoint for XSS: URL={url}, Method={method}, Data={data}"
-
-    result = agent.invoke({
-        "messages": [{"role": "user", "content": post_input}]
-    })
-    print(result["messages"][-1].content)
+    raise SystemExit(main())

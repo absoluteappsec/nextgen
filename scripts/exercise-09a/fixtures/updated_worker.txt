@@ -1,0 +1,7 @@
+Deployment routing: POST /uploads calls unpack with the caller's archive.
+Deployment configuration: link preservation enabled. No separate extraction containment is configured.
+
+from course_demo_archive import extract_bundle
+
+def unpack(upload, output_dir):
+    extract_bundle(upload, output_dir, preserve_links=True)
