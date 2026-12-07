@@ -14,6 +14,7 @@ Use the updated presentation for sequence and project expectations, especially s
 ### Required live functionality for the live paths
 
 - [ ] For any live model run, verify that the course AWS profile or credentials, source region, and permissions allow the chosen Bedrock inference profile. Use the existing dotenv conventions and ensure example runs and handoffs contain no credentials. Use saved or scripted evidence if access fails. The minimum project can be completed offline.
+- [ ] From the repository root, run `python scripts/exercise-00/chatbot.py` on the classroom Python 3.12 environment. Ask one question and wait for a streamed answer. If students use a different AWS identity, repeat the check with one student account. Follow the [lab setup instructions](../../scripts/exercise-00/INSTRUCTIONS.md).
 - [ ] For live Track B HTTP collection, run `python scripts/exercise-09/agentic_dast_xss.py` on the classroom image. It should open its own loopback listener, return one HTTP 200, and report the inert marker in the response. The loopback example was verified during preparation of this guide. Use the simulated HTTP artifact if the classroom environment blocks the listener.
 
 ### Optional live functionality

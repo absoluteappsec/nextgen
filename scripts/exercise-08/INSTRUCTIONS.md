@@ -44,6 +44,8 @@ Authentication gives the application an identity to check. It does not grant acc
 
 ## 5. Watch failures propagate offline
 
+If the live run stalls or a stage fails output validation, save the live report when available and continue with the scripted handoffs below. Check each case's status in the live report. A run can save a report and exit successfully even if a case failed.
+
 ```console
 python scripts/exercise-08/failure_demo.py --output scripts/exercise-00a/results/ex08-mocked.json
 python -m unittest discover -s scripts/exercise-08/tests -v
@@ -52,6 +54,8 @@ python -m unittest discover -s scripts/exercise-08/tests -v
 The mock first declares its inventory incomplete, so analysis never runs. Next it passes a partial but usable inventory and the analyst proposes a claim about a guard. The validator tries to cite a file it never read, so Python stops before accepting a decision. Finally the validator reads the guard and rejects the candidate. The provenance gate detects an unread citation. It cannot tell whether the model interpreted a real citation correctly.
 
 Invalid or truncated final messages, unsafe tool requests, provider failures, and exceeded limits stop the required stage. An unknown artifact returns a recorded error and no source. The model can continue within its remaining budget and must still pass the evidence checks. Reports keep earlier accepted artifacts when a required stage fails. Partial model messages and tool results cannot become stage artifacts.
+
+**Instructor checkpoint.** If a live case has yet to produce a complete handoff when the class reaches this section, show the scripted report and ask students to identify the last accepted artifact and the condition that stopped the next stage. Use a completed live case, if available, to discuss whether its citations actually support its conclusion.
 
 ## 6. Change one stage instruction and rerun
 
