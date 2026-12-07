@@ -7,14 +7,18 @@ from langchain_community.vectorstores import FAISS
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.globals import set_debug
+from langchain_ollama import OllamaLLM as Ollama
+
 
 # Load Env Variables
 from dotenv import load_dotenv
 
 load_dotenv()
+set_debug(True)
 
 # For BedRock
-from langchain_aws import ChatBedrock
+#from langchain_aws import ChatBedrock
 from langchain_aws import BedrockEmbeddings
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -62,13 +66,14 @@ prompt = ChatPromptTemplate.from_messages(
 )
 
 # UNCOMMENT FOR OLLAMA/LLAMA
-# llm = Ollama(model="llama3.1", temperature=0.6)
+llm = Ollama(model="gemma4:e2b", temperature=0.6)
 
-llm = ChatBedrock(
+#llm = ChatBedrock(
     #model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    model_id="qwen.qwen3-coder-30b-a3b-v1:0",
-    model_kwargs={"temperature": 0.6},
-)
+#    model_id="us.anthropic.claude-haiku-5-5",
+    # latest haiku does not support temperature.
+    # model_kwargs={"temperature": 0.6},
+#)
 
 
 knowledge_base_file_path = os.path.join(SCRIPT_DIR, "juice_shop_knowledgebase.md")
