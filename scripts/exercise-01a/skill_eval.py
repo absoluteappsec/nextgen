@@ -80,6 +80,7 @@ class SkillReadBoundary(AgentMiddleware):
 def agent_prompt(prompt: str, skill: Skill | None) -> str:
     if skill is None:
         return prompt.rstrip() + "\n\nThis run has no skill to read. Answer directly with the JSON object."
+    prompt = prompt.replace("\r\n", "\n")
     instructions, separator, contract = prompt.partition("\n\nReturn only")
     if not separator:
         raise ValueError("Skill mode needs the Exercise 01 JSON output instructions")
