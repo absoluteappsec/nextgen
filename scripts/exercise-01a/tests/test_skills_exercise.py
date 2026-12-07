@@ -74,6 +74,14 @@ class SkillExerciseTest(unittest.TestCase):
         self.assertIn(self.skill.body, self.prompt)
         self.assertNotIn(self.skill.body, skill_eval.agent_prompt(self.prompt, self.skill))
 
+    def test_skill_prompt_accepts_windows_line_endings(self):
+        windows_prompt = self.prompt.replace("\n", "\r\n")
+
+        self.assertEqual(
+            skill_eval.agent_prompt(windows_prompt, self.skill),
+            skill_eval.agent_prompt(self.prompt, self.skill),
+        )
+
     def test_invalid_frontmatter_and_supporting_references(self):
         skill_dir = self.folder / "example"
         skill_dir.mkdir()
