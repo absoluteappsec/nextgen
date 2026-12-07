@@ -4,9 +4,30 @@ import argparse
 
 from context_data import EXERCISE_DIR, artifacts_for_mode, load_benchmark
 
-from baseline_eval import main as run_evaluation
+from baseline_eval import build_messages, main as run_evaluation
+from evaluation import InvokeModel, ModelResponse, Sample
 
 CONTEXT_PROMPT = EXERCISE_DIR / "context_prompt.txt"
+DEFAULT_MODEL = "gemma4:e2b"
+OLLAMA_OPTIONS = {"temperature": 0.0, "reasoning": False, "format": "json", "num_ctx": 8192}
+
+
+def ollama_invoker(model_id: str, prompt: str, aws_configuration=None) -> InvokeModel:
+    from langchain_ollama import ChatOllama
+
+    model = ChatOllama(model=model_id, **OLLAMA_OPTIONS)
+
+    def invoke(sample: Sample) -> ModelResponse:
+        reply = model.invoke(build_messages(prompt, sample))
+        stop_reason = reply.response_metadata.get("done_reason")
+        # The shared evaluator uses end_turn for a normal model completion.
+        return ModelResponse(
+            text=reply.text,
+            token_usage=reply.usage_metadata,
+            stop_reason="end_turn" if stop_reason == "stop" else stop_reason,
+        )
+
+    return invoke
 
 
 def main(argv=None) -> int:
@@ -25,9 +46,13 @@ def main(argv=None) -> int:
     dataset = benchmark.evaluation_dataset(artifacts_by_case)
     return run_evaluation(
         benchmark_args,
+        make_invoker=ollama_invoker,
         default_prompt=CONTEXT_PROMPT,
+        default_model=DEFAULT_MODEL,
+        inference_configuration=OLLAMA_OPTIONS,
         benchmark=(dataset, benchmark.identity()),
         report_metadata={
+            "provider": "ollama",
             "execution_configuration": {"context_mode": args.mode},
             "supplied_artifacts": {case: ids or [] for case, ids in artifacts_by_case.items()},
         },

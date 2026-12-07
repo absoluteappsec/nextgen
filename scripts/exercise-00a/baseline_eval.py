@@ -28,8 +28,8 @@ from evaluation import (
 
 EXERCISE_DIR = Path(__file__).resolve().parent
 # Reuse Exercise 22's low-cost profile and cap output for these short answers.
-DEFAULT_MODEL = "us.amazon.nova-micro-v1:0"
-INFERENCE = {"temperature": 0.0, "max_tokens": 256}
+DEFAULT_MODEL = "gemma4:e2b"
+INFERENCE = {"temperature": 0.0}
 CLIENT_CONFIG = {"connect_timeout": 5, "read_timeout": 30, "retries": {"total_max_attempts": 1}}
 
 
@@ -144,12 +144,14 @@ def main(
     *,
     make_invoker=None,
     default_prompt: Path | None = None,
+    default_model: str | None = None,
+    inference_configuration: dict | None = None,
     report_metadata: dict | None = None,
     benchmark: tuple[Dataset, bytes] | None = None,
 ) -> int:
     """Load the inputs, run the cases in dataset order, and save the results."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=default_prompt is None)
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="Bedrock model or inference profile ID")
+    parser.add_argument("--model", default=default_model or DEFAULT_MODEL, help="Model ID")
     parser.add_argument("--prompt", type=Path, default=default_prompt or EXERCISE_DIR / "prompts" / "baseline.txt")
     parser.add_argument("--runs", type=int, default=1, help="Number of passes through the dataset")
     parser.add_argument("--output", type=Path, help="New JSON result file")
@@ -236,7 +238,10 @@ def main(
         "report_version": 1,
         "timestamp": timestamp.isoformat(),
         "model_id": args.model,
-        "inference_configuration": {**INFERENCE, "client": CLIENT_CONFIG, "output_mode": "prompted_json"},
+        "inference_configuration": (
+            inference_configuration if inference_configuration is not None
+            else {**INFERENCE, "client": CLIENT_CONFIG, "output_mode": "prompted_json"}
+        ),
         "aws_configuration": aws_configuration,
         "evaluation_configuration": {
             "version": EVALUATION_VERSION,

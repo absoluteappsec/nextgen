@@ -1,6 +1,10 @@
 # Exercise 02 · Measure the effect of context
 
-**10–15 minutes, plus model response time.** In Exercise 01 you varied the prompt. Here you keep the prompt fixed and vary the evidence the model receives. Use Python 3.12, the pinned course requirements, and your existing AWS Bedrock setup. Run the commands from the repository root.
+**10–15 minutes, plus model response time.** In Exercise 01 you varied the prompt. Here you keep the prompt fixed and vary the evidence the model receives. Use Python 3.12, the pinned course requirements, and a running local Ollama server. Start the Ollama app or run `ollama serve` in a separate terminal, then run these commands from the repository root.
+
+```console
+ollama pull gemma4:e2b
+```
 
 ## 1. Run three configurations
 
@@ -12,7 +16,7 @@ The benchmark has four cases from a fictional invoice and catalog application. A
 | B · Relevant | The initial input plus supporting artifacts selected for that execution path. |
 | C · Mixed | The same relevant artifacts plus archived plans or controls from unrelated paths. |
 
-Predict how the results might change, then run each command once. Choose fresh output filenames on a rerun. If you use another course model, supply the same `--model ID` to all commands.
+Predict how the results might change, then run each command once. Choose fresh output filenames on a rerun. Each command uses `gemma4:e2b` by default. If you use another local Ollama model, pull it first and supply the same `--model ID` to all commands.
 
 ```console
 python scripts/exercise-02/context_eval.py snippet --output scripts/exercise-00a/results/ex02-snippet.json
@@ -41,13 +45,13 @@ Four hand-authored cases illustrate specific context problems. Keep the cases an
 
 ## Optional Juice Shop context walkthrough
 
-The [original Juice Shop walkthrough](JUICE_SHOP_SUPPLEMENT.md), [knowledge base](juice_shop_knowledgebase.md), and [script](building_with_context.py) remain available. The optional script loads a persisted FAISS index that includes pickle data. Use only an index you generated locally from the approved course material or one whose provenance you explicitly trust.
+The [Juice Shop walkthrough](JUICE_SHOP_SUPPLEMENT.md) uses Ollama for both generation and retrieval embeddings. It loads a persisted FAISS index that includes pickle data. Use only an index you generated locally from the approved course material or one whose provenance you explicitly trust.
 
 <details>
 <summary>Trainer notes · Live comparison</summary>
 
-Have students predict the effect of each context configuration before running it. Give them time to compare their own reports before showing the reference results. If provider latency cuts into class time, use one saved comparison and have students trace the receipt case from its route registration.
+Have students pull `gemma4:e2b` before class and predict the effect of each context configuration before running it. The benchmark uses the same locally hosted model, temperature, JSON mode, and context window across all three configurations. For 30–40 students, one pass through all modes is 360–480 calls across their machines, with 12 calls per student. One full repeat doubles those counts. There is no Bedrock inference profile for this exercise. Cold model loads and latency will vary by machine. If local inference cuts into class time, use a saved Ollama comparison and have students trace the receipt case from its route registration.
 
-In one Nova Micro run, snippet-only got 1 of 4 right, relevant context got 3 of 4, and mixed context got 0 of 4. The relevant run still missed the receipt's missing ownership check. Have students trace each route to its handler and compare their evidence with the model's reason. Ask which errors came from missing evidence and which came from misreading evidence already supplied. Repeat each configuration equally before drawing a broader conclusion.
+In one local `gemma4:e2b` run, all 12 responses were valid. Snippet, relevant, and mixed context scored 2/4, 3/4, and 2/4 respectively. Mixed context missed the receipt's missing ownership check. The three modes took about 5, 8, and 9 seconds, and Ollama reported 1,910, 2,869, and 3,725 total tokens. This was one machine with the model already available. Have students trace each route to its handler and compare their evidence with the model's reason. Ask which errors came from missing evidence and which came from misreading evidence already supplied. Repeat each configuration equally before drawing a broader conclusion.
 
 </details>

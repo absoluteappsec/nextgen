@@ -95,9 +95,12 @@ class ContextEvaluationTest(unittest.TestCase):
         for mode in ("snippet", "relevant", "mixed"):
             output = self.folder / f"{mode}.json"
             adapter = Mock(side_effect=[VALID, ModelResponse("malformed"), TimeoutError(), VALID])
-            with patch.object(baseline_eval, "bedrock_invoker", return_value=adapter), redirect_stdout(io.StringIO()):
+            with patch.object(context_eval, "ollama_invoker", return_value=adapter) as factory, redirect_stdout(io.StringIO()):
                 self.assertEqual(context_eval.main([mode, "--output", str(output)]), 0)
             report = json.loads(output.read_bytes())
+            self.assertEqual(factory.call_args.args[0], "gemma4:e2b")
+            self.assertEqual(report["model_id"], "gemma4:e2b")
+            self.assertEqual(report["provider"], "ollama")
             self.assertEqual(report["aggregate_metrics"]["invalid_responses"], 1)
             self.assertEqual(report["aggregate_metrics"]["execution_failures"], 1)
             self.assertEqual(len(adapter.call_args_list), 4)
@@ -108,6 +111,20 @@ class ContextEvaluationTest(unittest.TestCase):
             mismatches, caveats = compare_results.check_compatibility(saved[0], other)
             self.assertEqual(mismatches, [])
             self.assertTrue(any("Execution configurations differ" in warning for warning in caveats))
+            self.assertFalse(any("AWS" in warning for warning in caveats))
+
+    def test_ollama_completion_preserves_token_usage_and_classifies(self):
+        case = self.benchmark.evaluation_dataset(
+            artifacts_for_mode(self.benchmark, "snippet")
+        ).cases[0]
+        token_usage = {"input_tokens": 20, "output_tokens": 10, "total_tokens": 30}
+        with patch("langchain_ollama.ChatOllama") as chat:
+            chat.return_value.invoke.return_value = Mock(
+                text=VALID.text, usage_metadata=token_usage, response_metadata={"done_reason": "stop"},
+            )
+            result = baseline_eval.evaluate_case(case, context_eval.ollama_invoker("gemma4:e2b", "Prompt"))
+        self.assertIsNotNone(result.prediction)
+        self.assertEqual(result.token_usage, token_usage)
 
 
 if __name__ == "__main__":

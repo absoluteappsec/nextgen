@@ -9,15 +9,18 @@ The goal of the provided script is to query security information from the vector
 ### 1. Run Script
 Open _scripts/exercise-02/building\_with\_context.py_ and view both the `system_prompt_template` and `user_question` variables. Both provide reasonable instructions to review and provide answers about the targeted application give the current vector database and provided context.
 
-Run the script to view the current output
+From the repository root, pull both models with Ollama running, then run the script. The supplied `vector_databases/juice_shop_ollama.faiss` index was built with `embeddinggemma`. The script uses the same model for query embeddings and streams the answer from `gemma4:e2b`.
+
 ```sh
+ollama pull gemma4:e2b
+ollama pull embeddinggemma
 python scripts/exercise-02/building_with_context.py
 ```
 
 Observe the output based on context provided.
 
 ### 2. Review Current Context
-Open the _juice\_shop\_knowledgbase.md_ file and note the quality of the provided data set.
+Open [juice_shop_knowledgebase.md](juice_shop_knowledgebase.md) and note the quality of the provided data set.
 
 ```text
 Typically, Node.js web application libraries will be located in a `yarn` file or `package.json`
@@ -49,4 +52,4 @@ Authorization
 
 Both the sparseness of recommendations and lists could cause issues especially with custom libraries, large applications, and specific patterns. We want to improve the overall quality of the results by adding additional context to either the user question or by modifying the knowledgebase.
 
-For this exercise, provide the current knowledgebase to ChatGPT or Gemini (or run the local chatbot) and ask for improvements to the various sections. This can be done per section or utilizing the full file. Run the script repeatedly as you make changes to observe output behavior.
+Use `ollama run gemma4:e2b` to ask for improvements to the knowledge base. You can provide it one section at a time or as a whole. Rerun the script after each change to observe how the added context affects the answer.
