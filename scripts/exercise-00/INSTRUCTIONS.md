@@ -8,6 +8,7 @@ Install all libraries and support software needed to execute course scripts. Tes
 Clone the course repository from GitHub
 ```sh
 git clone https://github.com/absoluteappsec/nextgen
+cd nextgen
 ```
 
 ### 2. Create Virtual Environment
@@ -25,41 +26,25 @@ pip install -r requirements.txt
 ```
 
 ### 4. Configure the Environment (AWS Bedrock)
-_Note: Skip to Extras section if running Ollama and local only models_
-Place the provided AWS tokens into the `.env` file in the _scripts_ directory
-```sh
-mv scripts/.env.example scripts/.env
-```
+If you're using Ollama, follow the alternate setup below.
+
+Use the AWS access and region provided by your instructor. If you received credentials for a `.env` file, create it at the repository root alongside `requirements.txt`. Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION`. Include `AWS_SESSION_TOKEN` if your instructor supplied one.
 
 ### 5. Test Setup
-Run the chatbot from the _scripts_ directory via the provided script.
+From the repository root, run the chatbot.
 ```sh
-cd scripts
-python exercise-1/chatbot.py
+python scripts/exercise-00/chatbot.py
 ```
-Output:
+Ask “How can you help me?” and wait for the reply to finish streaming. The wording can vary. Type `exit` to quit.
+
 ```
 Juice Shop Assistant (type 'exit' to quit)
 
 You: How can you help me?
-I can help you with various aspects of the OWASP Juice Shop application. Based on the context provided, I can assist you with:
+I can help you explore and understand the OWASP Juice Shop codebase.
 
-1. Chatbot Interactions
-- I can help you understand how the support chatbot works
-- I can explain how to interact with the chatbot
-- I can provide insights into chatbot-related challenges
-
-2. Application Features
-- Explain different routes and endpoints
-- Discuss security configurations
-- Help you understand various application functionalities
-
-3. Challenges and Security
-- Provide information about different security challenges
-- Explain potential vulnerabilities in the application
-- Discuss mitigation strategies
-
-What specific area would you like to explore or get help with? I'm ready to provide clear and concise information about the OWASP Juice Shop application.
+You: exit
+Goodbye!
 ```
 
 ## Extras
@@ -84,8 +69,7 @@ ollama pull embeddinggemma
 ```
 
 ### 5. Test Setup
-Run the chatbot from the _scripts_ directory via the provided script.
+From the repository root, run the local chatbot.
 ```sh
-cd scripts
-python exercise-1/chatbot_ollama.py
+python scripts/exercise-00/chatbot_ollama.py
 ```
