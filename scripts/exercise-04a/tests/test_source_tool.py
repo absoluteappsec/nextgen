@@ -8,18 +8,12 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import boto3
-from botocore import UNSIGNED
-from botocore.config import Config
-from botocore.stub import Stubber
-from langchain_aws import ChatBedrockConverse
 from langchain_core.messages import AIMessage, ToolMessage
 
 EXERCISE_DIR = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(EXERCISE_DIR), str(EXERCISE_DIR.parent / "exercise-01")]
 
 import tool_eval
-import baseline_eval
 import compare_results
 from context_data import load_benchmark
 from course_fixtures import load_course_fixtures
@@ -214,43 +208,34 @@ class EvaluationTest(unittest.TestCase):
         tool_eval.summarize_reads(trace, self.case.relevant)
         self.assertEqual(trace["complete_artifacts"], ["billing-routes"])
 
-    def test_pinned_converse_binds_tool_and_serializes_correlated_result(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
-            "AWS_CONFIG_FILE": str(Path(folder) / "no-config"),
-            "AWS_SHARED_CREDENTIALS_FILE": str(Path(folder) / "no-credentials"),
-            "AWS_EC2_METADATA_DISABLED": "true",
-        }, clear=True):
-            client = boto3.Session().client(
-                "bedrock-runtime", region_name="us-east-1", config=Config(signature_version=UNSIGNED),
+    def test_pinned_ollama_adapter_binds_tool_and_serializes_correlated_result(self):
+        model = tool_eval.create_ollama_model(tool_eval.DEFAULT_MODEL)
+        tool_request = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"function": {"name": TOOL_NAME, "arguments": {"artifact": "billing-routes"}}}],
+        }
+        completion = {"done": True, "done_reason": "stop", "prompt_eval_count": 10, "eval_count": 5}
+        with patch.object(model._client, "chat", side_effect=[
+            iter([{**completion, "message": tool_request}]),
+            iter([{**completion, "message": {"role": "assistant", "content": FINAL}}]),
+        ]) as chat:
+            response = tool_eval.invoke_with_tool(
+                model, model.bind_tools([self.tool], format=None),
+                self.tool, self.prompt, self.case.sample, fresh_trace(),
             )
-            model = ChatBedrockConverse(
-                model_id=baseline_eval.DEFAULT_MODEL, client=client, bedrock_client=Mock()
-            )
-            client.converse = Mock(wraps=client.converse)
-            with Stubber(client) as stub:
-                for content, reason in (
-                    ([{"toolUse": {
-                        "toolUseId": "read", "name": TOOL_NAME, "input": {"artifact": "billing-routes"},
-                    }}], "tool_use"),
-                    ([{"text": FINAL}], "end_turn"),
-                ):
-                    stub.add_response("converse", {
-                        "output": {"message": {"role": "assistant", "content": content}},
-                        "stopReason": reason,
-                        "usage": {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
-                        "metrics": {"latencyMs": 1},
-                    })
-                with self.assertWarnsRegex(RuntimeWarning, "converting to text"):
-                    response = tool_eval.invoke_with_tool(
-                        model, model.bind_tools([self.tool]), self.tool, self.prompt, self.case.sample, fresh_trace(),
-                    )
-                stub.assert_no_pending_responses()
 
-        first, second = [call.kwargs for call in client.converse.call_args_list]
-        self.assertEqual(first["toolConfig"]["tools"][0]["toolSpec"]["name"], TOOL_NAME)
-        self.assertNotIn("toolConfig", second)
-        self.assertIn("[Called read_fixture_source", json.dumps(second["messages"]))
-        self.assertIn("require_invoice_owner", json.dumps(second["messages"]))
+        first, second = [call.kwargs for call in chat.call_args_list]
+        self.assertEqual(first["tools"][0]["function"]["name"], TOOL_NAME)
+        self.assertIsNone(first["format"])
+        self.assertNotIn("tools", second)
+        self.assertEqual(second["format"], "json")
+        request, result = second["messages"][-2:]
+        self.assertEqual(result["role"], "tool")
+        self.assertEqual(result["tool_call_id"], request["tool_calls"][0]["id"])
+        self.assertIn("require_invoice_owner", result["content"])
+        self.assertEqual(response.text, FINAL)
+        self.assertEqual(response.stop_reason, "end_turn")
         self.assertEqual(response.token_usage["total_tokens"], 30)
 
     def test_reports_compare_and_retain_invalid_and_failed_calls(self):
@@ -263,9 +248,9 @@ class EvaluationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for mode in ("snippet", "curated", "tool"):
                 path = Path(folder) / f"{mode}.json"
-                with patch.object(baseline_eval, "bedrock_invoker", return_value=Mock(return_value=ModelResponse(FINAL))), patch.object(
-                    tool_eval, "create_bedrock_model", return_value=provider,
-                ), patch.object(tool_eval, "prepare_bedrock_environment"), redirect_stdout(io.StringIO()):
+                with patch.object(tool_eval, "ollama_invoker", return_value=Mock(return_value=ModelResponse(FINAL))), patch.object(
+                    tool_eval, "create_ollama_model", return_value=provider,
+                ), redirect_stdout(io.StringIO()):
                     self.assertEqual(tool_eval.main([mode, "--output", str(path)]), 0)
                 reports[mode] = json.loads(path.read_bytes())
         anchor = compare_results.SavedReport.model_validate(reports["snippet"])

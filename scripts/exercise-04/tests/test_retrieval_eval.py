@@ -7,8 +7,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from botocore.exceptions import ClientError
 from langchain_core.embeddings import Embeddings
+from ollama import ResponseError
 
 SCRIPT_DIR = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SCRIPT_DIR), str(SCRIPT_DIR.parent / "exercise-01")]
@@ -90,7 +90,7 @@ class RetrievalEvaluationTest(unittest.TestCase):
     def test_lexical_preview_makes_no_embedding_or_model_calls(self):
         output = self.folder / "preview"
         with patch.object(retrieval, "semantic_search") as semantic, patch.object(
-            retrieval, "bedrock_invoker"
+            retrieval, "ollama_invoker"
         ) as model, redirect_stdout(io.StringIO()):
             self.assertEqual(retrieval.main(["--lexical-only", "--output-dir", str(output)]), 0)
         semantic.assert_not_called()
@@ -106,19 +106,19 @@ class RetrievalEvaluationTest(unittest.TestCase):
         self.assertTrue(all(row["error"]["stage"] == "search" for row in corrupt["questions"]))
         self.assertTrue(all(row["metrics"] is None for row in corrupt["questions"]))
 
-    def test_provider_query_error_records_code_and_elapsed_time(self):
-        denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, "InvokeModel")
+    def test_ollama_query_error_records_type_and_elapsed_time(self):
+        missing_model = ResponseError("model not found", status_code=404)
         report = retrieval.run_strategy(
-            lambda _: Mock(side_effect=denied), self.artifacts, self.questions, 2,
+            lambda _: Mock(side_effect=missing_model), self.artifacts, self.questions, 2,
         )
         for row in report["questions"]:
-            self.assertEqual(row["error"]["provider_code"], "AccessDeniedException")
+            self.assertEqual(row["error"]["type"], "ResponseError")
             self.assertGreaterEqual(row["retrieval_seconds"], 0)
             self.assertIsNone(row["metrics"])
         with redirect_stdout(io.StringIO()) as output:
             retrieval.print_retrieval("semantic", report)
         self.assertIn("search failed in", output.getvalue())
-        self.assertIn("AccessDeniedException", output.getvalue())
+        self.assertIn("ResponseError", output.getvalue())
 
     def test_comparable_downstream_reports_and_model_inputs(self):
         output = self.folder / "complete"
@@ -127,14 +127,18 @@ class RetrievalEvaluationTest(unittest.TestCase):
         create_search = retrieval.semantic_search
         with patch.object(
             retrieval, "semantic_search", side_effect=lambda artifacts: create_search(artifacts, embeddings)
-        ), patch.object(retrieval, "bedrock_invoker", return_value=adapter), redirect_stdout(io.StringIO()):
+        ), patch.object(retrieval, "ollama_invoker", return_value=adapter), redirect_stdout(io.StringIO()):
             self.assertEqual(retrieval.main(["--output-dir", str(output)]), 0)
 
         runs = [
             json.loads((output / f"{method}-analysis.json").read_bytes()) for method in ("lexical", "semantic")
         ]
         first, second = [compare_results.SavedReport.model_validate(run) for run in runs]
-        self.assertEqual(compare_results.check_compatibility(first, second)[0], [])
+        mismatches, warnings = compare_results.check_compatibility(first, second)
+        self.assertEqual(mismatches, [])
+        self.assertFalse(any("AWS" in warning for warning in warnings))
+        self.assertEqual(first.model_id, "gemma4:e2b")
+        self.assertEqual(first.provider, "ollama")
         self.assertEqual(first.prompt, second.prompt)
         self.assertEqual(first.inference_configuration, second.inference_configuration)
         self.assertEqual(first.case_keys, second.case_keys)
@@ -151,7 +155,7 @@ class RetrievalEvaluationTest(unittest.TestCase):
         output = self.folder / "index-failed"
         adapter = Mock(return_value=VALID)
         with patch.object(retrieval, "semantic_search", side_effect=TimeoutError()), patch.object(
-            retrieval, "bedrock_invoker", return_value=adapter
+            retrieval, "ollama_invoker", return_value=adapter
         ), redirect_stdout(io.StringIO()):
             self.assertEqual(retrieval.main(["--output-dir", str(output)]), 1)
         self.assertEqual(adapter.call_count, len(self.questions))

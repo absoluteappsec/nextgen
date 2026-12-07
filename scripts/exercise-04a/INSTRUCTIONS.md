@@ -2,10 +2,11 @@
 
 **15–20 minutes, plus model response time.** Exercise 04 selected context before sending a prompt. Here the model can ask for more evidence during a review. You will inspect the tool contract, evaluate the model's choices, and call the same tool over MCP.
 
-Use Python 3.12 and install the updated pinned `requirements.txt`. Run the commands from the repository root. The local tool, MCP demo, and tests work offline. Only the three model evaluations use the course's AWS Bedrock configuration.
+Use Python 3.12 and install the pinned `requirements.txt`. Run the commands from the repository root. The local tool, MCP demo, and tests work offline. For the three model evaluations, start the Ollama app or run `ollama serve` in a separate terminal and pull `gemma4:e2b`.
 
 ```console
 python -m pip install -r requirements.txt
+ollama pull gemma4:e2b
 ```
 
 ## 1. Read a fixture without a model
@@ -31,11 +32,11 @@ Open [tool_eval.py](tool_eval.py) and find `invoke_with_tool()`.
 4. Python executes the approved read and attaches its structured result to the matching call ID. Errors are returned through the same contract.
 5. The model receives the result on another turn and can finish the review. The runner applies the existing strict JSON validator to the final answer.
 
-This request, action, and observation loop is a basic form of agentic behavior. The first turn can request up to four reads in one batch. A larger batch is rejected as a whole. The second turn asks for the final answer and offers no tool. The pinned Bedrock adapter may warn that it converts the prior tool history to text.
+This request, action, and observation loop is a basic form of agentic behavior. The first turn uses Ollama's native tool calls and can request up to four reads in one batch. A larger batch is rejected as a whole. After a tool batch, the final turn uses JSON mode and offers no tool. A model that answers on the first turn receives no additional evidence.
 
 ## 3. Compare the three configurations
 
-Use a fresh output filename on each rerun. Keep the same model ID, inference settings, and repetition count throughout.
+Use a fresh output filename on each rerun. All modes default to `gemma4:e2b`. If you use `--model ID`, pull a model that supports Ollama tool calling and use the same ID and repetition count throughout.
 
 ```console
 python scripts/exercise-04a/tool_eval.py snippet --output scripts/exercise-00a/results/ex04a-snippet.json
@@ -73,6 +74,8 @@ Have students predict whether the model will ask for the route table, the contro
 
 Treat the curated mode as a reference for context selected in advance. Use the tool run to discuss whether the right files arrived and whether the final answer cited evidence from the applicable path. With four cases, retain the case-level explanations and use repeated runs before attributing an improvement to the tool.
 
-In a live Nova Micro run, snippet, curated, and tool modes scored 1/4, 3/4, and 2/4. The tool accepted five reads. Two tool-mode answers were invalid, so its accuracy on classified cases was 2/2 while its successful-and-correct rate was 2/4. Have students find the missing ownership-policy file in the invoice-detail trace and distinguish missing evidence from a truncated answer.
+Have students pull `gemma4:e2b` before class. A full pass uses 12–16 model calls per student, depending on how many cases receive a second turn after tool use. For 30–40 students running in parallel on their own machines, that is 360–640 calls. A full repeat doubles those counts. Hardware and model load affect timings. Keep a saved local comparison for students who cannot run Ollama during class.
+
+In one local comparison, snippet, curated, and tool modes scored 2/4, 3/4, and 2/4 with all responses valid. Gemma made one accepted read per tool case. Both invoice cases missed their relevant files, and the current catalog case read the route without reading the separate sort policy. The three modes took about 5, 8, and 20 seconds and used 1,910, 2,869, and 5,919 reported tokens. Have students use the trace to distinguish a successful read from a relevant read.
 
 </details>

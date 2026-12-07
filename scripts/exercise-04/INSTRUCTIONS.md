@@ -1,6 +1,11 @@
 # Exercise 04 · Measure retrieval before analysis
 
-**10–15 minutes, plus provider response time.** Compare two ways to select context for a security review. Use Python 3.12, the pinned course requirements, and your existing AWS Bedrock setup. Run the commands from the repository root.
+**10–15 minutes, plus model response time.** Compare two ways to select context for a security review. Use Python 3.12 and the pinned course requirements. Run the commands from the repository root. Start the Ollama app or run `ollama serve` in a separate terminal, then pull the models.
+
+```console
+ollama pull embeddinggemma
+ollama pull gemma4:e2b
+```
 
 The pinned FAISS release publishes wheels for Windows x64, macOS 14+ on Apple silicon, macOS 15+ on Intel, and Linux x64 or ARM64 with glibc 2.27+ or musl 1.2+. [FAISS 1.14.3 release files](https://pypi.org/project/faiss-cpu/1.14.3/#files)
 
@@ -19,7 +24,7 @@ Open the [Exercise 02 corpus](../exercise-02/corpus/). It contains eight small s
 Open [questions.json](questions.json). Each question has a reviewable expected set of relevant files. The retrievers receive the question text and the corpus. The scorer uses the expected IDs after ranking.
 
 - **Lexical retrieval** ranks files by overlap with distinct query words, ignoring a small list of common words. It breaks ties by artifact ID and omits files with no shared words.
-- **Semantic retrieval** embeds files and questions with the course's Titan embedding model, then uses the existing FAISS integration to find nearby vectors. A close vector can describe something similar without identifying code that actually runs on the request.
+- **Semantic retrieval** embeds files and questions locally with Ollama's `embeddinggemma`, then uses FAISS to find nearby vectors. A close vector can describe something similar without identifying code that actually runs on the request.
 
 ## 2. Run the comparison
 
@@ -27,9 +32,9 @@ Open [questions.json](questions.json). Each question has a reviewable expected s
 python scripts/exercise-04/retrieval_eval.py --output-dir scripts/exercise-00a/results/ex04
 ```
 
-Use a fresh output directory on subsequent runs. The default returns up to two files per question per method and sends the returned context to the same analysis model and prompt. It embeds the eight files once and the two questions once. It makes up to four downstream analysis calls. There is no repository clone or persisted index in this run.
+Use a fresh output directory on subsequent runs. The default returns up to two files per question per method and sends the returned context to the same analysis model and prompt. It embeds the eight files in one batch and embeds the two questions individually. It makes up to four analysis calls using `gemma4:e2b`. If you pass `--model ID`, use a model you have already pulled in Ollama. The benchmark builds its index in memory from the bundled corpus.
 
-For a local preview without AWS calls, add `--lexical-only`. To compare both retrieval methods without analysis, add `--retrieval-only`. The latter still uses Bedrock embeddings. If you experiment with `--k`, keep the same budget for both methods and compare that experiment separately.
+Use `--lexical-only` for an offline preview that needs neither Ollama model. Use `--retrieval-only` to compare both methods with `embeddinggemma` and skip generation. If you experiment with `--k`, keep the same budget for both methods and compare that experiment separately.
 
 ```console
 python scripts/exercise-04/retrieval_eval.py --lexical-only --output-dir scripts/exercise-00a/results/ex04-lexical-preview
@@ -64,8 +69,10 @@ These two questions and the tiny, manually scored corpus are examples for discus
 <details>
 <summary>Trainer notes · Live comparison</summary>
 
-Have students predict which files each method will return. Compare retrieval recall before revealing the downstream classifications. If embedding access is unavailable during class, run the offline lexical preview and use a previously saved comparison for the semantic walkthrough.
+Have students pull both Ollama models before class and predict which files each method will return. Compare retrieval recall before revealing the downstream classifications. Ask what a route registration establishes and what evidence a reviewer needs to verify that its control works. If local inference is unavailable, run the offline lexical preview and use a saved semantic comparison.
 
-In one run, both methods returned the same two files for each question and found one of the two expected files. They ordered the invoice files differently. Downstream, lexical got 1 of 2 binary labels right and semantic got 2 of 2. Both missed the invoice ownership implementation. Ask what the route registration alone establishes and what the reviewer would need before verifying ownership enforcement. Discuss how to test whether ranking order influenced the answers across repeated runs.
+One full run uses three embedding requests and up to four analysis calls per student. For 30–40 students running once, that is 90–120 embedding requests and up to 120–160 analysis calls across their machines. One full repeat doubles those counts. Model load and response times depend on each student's hardware.
+
+In one local run, both methods returned the same two files in different orders for each question and found one of the two expected files per question. Lexical and semantic context scored 2/2 and 1/2 respectively with Gemma. The analysis calls took about 14 seconds and used 3,132 reported tokens altogether. Semantic index setup took about 2 seconds. Discuss what a repeated run would need to isolate the effect of ranking order.
 
 </details>

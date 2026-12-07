@@ -25,28 +25,32 @@ documents = loader.load()
 Once loaded into a document array, each file is parsed using a language-focused splitter, which maintains overlap to keep files and functions together.
 ```py
 splitter = RecursiveCharacterTextSplitter.from_language(
-    language=Language.RUBY, chunk_size=8000, chunk_overlap=100
+    language=Language.RUBY, chunk_size=2000, chunk_overlap=100
 )
 texts = splitter.split_documents(documents)
 ```
 
-Finally, this array of texts is vectorized using the specified embeddings and the vector database is created
+The script embeds chunks with Ollama's `embeddinggemma` in batches and adds them to one FAISS index.
 
 ```py
 db_name = "bridge_troll"
 
-db = FAISS.from_documents(texts, embeddings)
+batch_size = 16
+db = FAISS.from_documents(texts[:batch_size], embeddings)
+for start in range(batch_size, len(texts), batch_size):
+    db.add_documents(texts[start:start + batch_size])
 ```
 
-The script saves the index at `vector_databases/bridge_troll.faiss/` in the repository. Run it from the repository root to create the index for Bridge Troll.
+The script saves the index at `vector_databases/bridge_troll.faiss/` in the repository. Start local Ollama and run the commands from the repository root. The first run downloads the embedding model and clones Bridge Troll if the checkout is absent.
 
 ```sh
+ollama pull embeddinggemma
 python scripts/exercise-04/embed_and_store.py
 ```
 
 ### 2. Modify Script
 This script was built to be run against a Ruby on Rails application. Pick out another open source project from GitHub that is built using a different language (e.g. Python, PHP, Java).
 
-Adapt [embed_and_store.py](embed_and_store.py) and the [Juice Shop context script](../exercise-02/building_with_context.py) to use the same approved open source project. That lets you index its code and query it through the legacy walkthrough. Load only an index you generated locally or whose provenance you explicitly trust.
+Adapt [embed_and_store.py](embed_and_store.py) and the [Juice Shop context script](../exercise-02/building_with_context.py) to use the same approved open source project. Configure both scripts to use `OllamaEmbeddings(model="embeddinggemma")` and point the context script at the new FAISS index. Follow the [Juice Shop setup](../exercise-02/JUICE_SHOP_SUPPLEMENT.md) to pull the local models. Load only an index you generated locally or whose provenance you explicitly trust.
 
 Note that creating vector databases can be a lengthy process when you are analyzing millions of lines of code. The targeted application in this case should be of reasonable size (let's stay away from the linux kernel and kubernetes for now) to allow for completion.

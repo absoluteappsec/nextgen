@@ -6,12 +6,7 @@ from langchain_community.document_loaders.generic import GenericLoader
 from langchain_community.document_loaders.parsers import LanguageParser
 from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
-from langchain_aws import BedrockEmbeddings
-
-# Load Env Variables
-from dotenv import load_dotenv
-
-load_dotenv()
+from langchain_ollama import OllamaEmbeddings
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -40,15 +35,18 @@ loader = GenericLoader.from_filesystem(
 
 documents = loader.load()
 
-embeddings = BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0")
+embeddings = OllamaEmbeddings(model="embeddinggemma")
 # CHANGE Language.RUBY TO THE RELEVANT LANGUAGE
 splitter = RecursiveCharacterTextSplitter.from_language(
-    language=Language.RUBY, chunk_size=8000, chunk_overlap=100
+    language=Language.RUBY, chunk_size=2000, chunk_overlap=100
 )
 texts = splitter.split_documents(documents)
 
 # CHANGE THE DB NAME TO THE RELEVANT DB NAME
 db_name = "bridge_troll"
 
-db = FAISS.from_documents(texts, embeddings)
+batch_size = 16
+db = FAISS.from_documents(texts[:batch_size], embeddings)
+for start in range(batch_size, len(texts), batch_size):
+    db.add_documents(texts[start:start + batch_size])
 db.save_local(os.path.join(SCRIPT_DIR, "..", "..", "vector_databases", f"{db_name}.faiss"))

@@ -12,19 +12,27 @@ DEFAULT_MODEL = "gemma4:e2b"
 OLLAMA_OPTIONS = {"temperature": 0.0, "reasoning": False, "format": "json", "num_ctx": 8192}
 
 
-def ollama_invoker(model_id: str, prompt: str, aws_configuration=None) -> InvokeModel:
+def create_ollama_model(model_id: str):
     from langchain_ollama import ChatOllama
 
-    model = ChatOllama(model=model_id, **OLLAMA_OPTIONS)
+    return ChatOllama(model=model_id, **OLLAMA_OPTIONS)
+
+
+def ollama_completion_reason(reply) -> str | None:
+    reason = reply.response_metadata.get("done_reason")
+    # The shared evaluator uses end_turn for a normal model completion.
+    return "end_turn" if reason == "stop" else reason
+
+
+def ollama_invoker(model_id: str, prompt: str, aws_configuration=None) -> InvokeModel:
+    model = create_ollama_model(model_id)
 
     def invoke(sample: Sample) -> ModelResponse:
         reply = model.invoke(build_messages(prompt, sample))
-        stop_reason = reply.response_metadata.get("done_reason")
-        # The shared evaluator uses end_turn for a normal model completion.
         return ModelResponse(
             text=reply.text,
             token_usage=reply.usage_metadata,
-            stop_reason="end_turn" if stop_reason == "stop" else stop_reason,
+            stop_reason=ollama_completion_reason(reply),
         )
 
     return invoke

@@ -7,8 +7,9 @@ from pydantic import ValidationError
 
 from course_fixtures import CONTEXT_DIR, load_course_fixtures
 
-from baseline_eval import build_messages, create_bedrock_model, main as run_evaluation, prepare_bedrock_environment
+from baseline_eval import build_messages, main as run_evaluation
 from context_data import artifacts_for_mode
+from context_eval import DEFAULT_MODEL, OLLAMA_OPTIONS, create_ollama_model, ollama_completion_reason, ollama_invoker
 from evaluation import ModelResponse
 from retrieval_eval import score_retrieval
 from source_reader import ReadSourceInput, SourceResult
@@ -18,8 +19,9 @@ MAX_MODEL_TURNS = 2
 MAX_TOOL_REQUESTS = 4
 CONTEXT_PROMPT = CONTEXT_DIR / "context_prompt.txt"
 TOOL_GUIDANCE = (
-    "Copy exact artifact IDs from the tool catalog. Request any needed files together in one batch. "
-    "Omit line bounds to read the whole small file. After checking the evidence, return one compact JSON object."
+    "Before classifying, call read_fixture_source to inspect the route registration and any applicable controls. "
+    "Copy exact artifact IDs from the tool catalog and request the files you need together in one batch. "
+    "Omit line bounds to read the whole small file. Return the JSON classification after you receive tool results."
 )
 
 
@@ -92,13 +94,13 @@ def invoke_with_tool(model, bound_model, tool, prompt, sample, trace: dict) -> M
         if not requests:
             return ModelResponse(
                 text=reply.text, token_usage=total_usage(trace["turn_usage"]),
-                stop_reason=reply.response_metadata.get("stopReason"),
+                stop_reason=ollama_completion_reason(reply),
             )
 
         remaining = MAX_TOOL_REQUESTS - trace["tool_requests"]
         trace["tool_requests"] += len(requests)
-        stop_reason = reply.response_metadata.get("stopReason")
-        if not offers_tool or len(requests) > remaining or stop_reason not in (None, "tool_use"):
+        stop_reason = ollama_completion_reason(reply)
+        if not offers_tool or len(requests) > remaining or stop_reason not in (None, "end_turn"):
             # Reject the whole turn rather than execute a subset without matching results.
             category = "tool_budget" if not offers_tool or len(requests) > remaining else "incomplete_tool_turn"
             reject_requests(trace, requests, turn, category)
@@ -137,8 +139,7 @@ def summarize_reads(trace: dict, expected: list[str]) -> None:
     trace["retrieval_metrics"] = score_retrieval(trace["complete_artifacts"], expected)
 
 
-def tool_invoker(model_id, prompt, aws_configuration, *, store, cases, traces):
-    prepare_bedrock_environment(aws_configuration)
+def tool_invoker(model_id, prompt, *, store, cases, traces):
     tool = create_source_tool(store)
     model = bound_model = None
 
@@ -153,8 +154,8 @@ def tool_invoker(model_id, prompt, aws_configuration, *, store, cases, traces):
         traces.append(trace)
         try:
             if bound_model is None:
-                model = create_bedrock_model(model_id, aws_configuration)
-                bound_model = model.bind_tools([tool])
+                model = create_ollama_model(model_id)
+                bound_model = model.bind_tools([tool], format=None)
             return invoke_with_tool(model, bound_model, tool, prompt, sample, trace)
         finally:
             summarize_reads(trace, case.relevant)
@@ -180,6 +181,7 @@ def main(argv=None) -> int:
     configuration = {"context_mode": "tool" if args.mode == "tool" else ("relevant" if args.mode == "curated" else "snippet")}
     supplied = {case_id: ids or [] for case_id, ids in selected.items()}
     metadata = {
+        "provider": "ollama",
         "execution_configuration": configuration,
         "supplied_artifacts": supplied,
     }
@@ -189,6 +191,7 @@ def main(argv=None) -> int:
         }
         return run_evaluation(
             benchmark_args, default_prompt=CONTEXT_PROMPT,
+            make_invoker=ollama_invoker, default_model=DEFAULT_MODEL, inference_configuration=OLLAMA_OPTIONS,
             benchmark=(dataset, benchmark.identity()), report_metadata=metadata,
         )
 
@@ -196,16 +199,18 @@ def main(argv=None) -> int:
     configuration.update(
         tool=TOOL_NAME, max_model_turns=MAX_MODEL_TURNS, max_tool_requests=MAX_TOOL_REQUESTS,
         capability_guidance=TOOL_GUIDANCE,
+        tool_turn_format="unconstrained",
     )
     metadata["tool_attempts"] = traces
 
     def make_invoker(model_id, prompt, aws_configuration):
         return tool_invoker(
-            model_id, prompt, aws_configuration, store=store, cases=benchmark.manifest.cases, traces=traces,
+            model_id, prompt, store=store, cases=benchmark.manifest.cases, traces=traces,
         )
 
     status = run_evaluation(
         benchmark_args, default_prompt=CONTEXT_PROMPT, make_invoker=make_invoker,
+        default_model=DEFAULT_MODEL, inference_configuration=OLLAMA_OPTIONS,
         benchmark=(dataset, benchmark.identity()), report_metadata=metadata,
     )
     for trace in traces:

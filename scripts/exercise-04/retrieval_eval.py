@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -14,12 +15,12 @@ EXERCISE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(EXERCISE_DIR.parent / "exercise-02"))
 
 from context_data import Artifact, ContextBenchmark, load_benchmark
-from context_eval import CONTEXT_PROMPT
+from context_eval import CONTEXT_PROMPT, DEFAULT_MODEL, OLLAMA_OPTIONS, ollama_invoker
 
-from baseline_eval import DEFAULT_MODEL, bedrock_invoker, main as run_evaluation, save_report
+from baseline_eval import main as run_evaluation, save_report
 from evaluation import NonBlank, StrictModel, execution_error_details, rate
 
-EMBEDDING_MODEL = "amazon.titan-embed-text-v2:0"
+EMBEDDING_MODEL = "embeddinggemma"
 QUESTION_FILE = EXERCISE_DIR / "questions.json"
 STOP_WORDS = set("a an and are as at by does for in is it of on or the this to was what where which with".split())
 
@@ -69,11 +70,9 @@ def semantic_search(artifacts: list[Artifact], embeddings=None):
     from langchain_core.documents import Document
 
     if embeddings is None:
-        from dotenv import load_dotenv
-        from langchain_aws import BedrockEmbeddings
+        from langchain_ollama import OllamaEmbeddings
 
-        load_dotenv()
-        embeddings = BedrockEmbeddings(model_id=EMBEDDING_MODEL)
+        embeddings = OllamaEmbeddings(model=EMBEDDING_MODEL)
     documents = [
         Document(page_content=artifact.search_text, metadata={"artifact_id": artifact.id})
         for artifact in artifacts
@@ -169,7 +168,7 @@ class RetrievalUnavailable(RuntimeError):
 
 
 def downstream_invoker(model_id, prompt, aws_configuration):
-    invoke = bedrock_invoker(model_id, prompt, aws_configuration=aws_configuration)
+    invoke = ollama_invoker(model_id, prompt)
 
     def classify(sample):
         if sample.context is None:
@@ -183,7 +182,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", required=True, type=Path, help="New directory for saved reports")
     parser.add_argument("--k", default=2, type=int, help="Maximum whole files per query")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="Bedrock model for downstream analysis")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model for downstream analysis")
     parser.add_argument("--retrieval-only", action="store_true", help="Skip downstream analysis")
     parser.add_argument("--lexical-only", action="store_true", help="Run the offline lexical demo only")
     args = parser.parse_args(argv)
@@ -231,8 +230,10 @@ def main(argv=None) -> int:
                 ["--model", args.model, "--output", str(args.output_dir / f"{method}-analysis.json")],
                 default_prompt=CONTEXT_PROMPT,
                 make_invoker=downstream_invoker,
+                inference_configuration=OLLAMA_OPTIONS,
                 benchmark=(dataset, identity),
                 report_metadata={
+                    "provider": "ollama",
                     "execution_configuration": {"retrieval_strategy": method, "top_k": args.k},
                     "supplied_artifacts": supplied,
                 },
@@ -242,4 +243,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform == "darwin":
+        # Match the course's FAISS/OpenMP workaround on macOS.
+        os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
     raise SystemExit(main())
