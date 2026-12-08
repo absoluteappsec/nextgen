@@ -15,9 +15,9 @@ EXERCISE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(EXERCISE_DIR.parent / "exercise-02"))
 
 from context_data import Artifact, ContextBenchmark, load_benchmark
-from context_eval import CONTEXT_PROMPT, DEFAULT_MODEL, OLLAMA_OPTIONS, ollama_invoker
+from context_eval import CONTEXT_PROMPT
 
-from baseline_eval import main as run_evaluation, save_report
+from baseline_eval import DEFAULT_MODEL, chat_model_id, main as run_evaluation, chat_invoker, save_report
 from evaluation import NonBlank, StrictModel, execution_error_details, rate
 
 EMBEDDING_MODEL = "embeddinggemma"
@@ -167,8 +167,8 @@ class RetrievalUnavailable(RuntimeError):
     """A failed search cannot supply context for the corresponding model call."""
 
 
-def downstream_invoker(model_id, prompt, aws_configuration):
-    invoke = ollama_invoker(model_id, prompt)
+def downstream_invoker(model_id, prompt):
+    invoke = chat_invoker(model_id, prompt)
 
     def classify(sample):
         if sample.context is None:
@@ -182,7 +182,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", required=True, type=Path, help="New directory for saved reports")
     parser.add_argument("--k", default=2, type=int, help="Maximum whole files per query")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model for downstream analysis")
+    parser.add_argument("--model", default=None, help="Model ID for downstream analysis")
     parser.add_argument("--retrieval-only", action="store_true", help="Skip downstream analysis")
     parser.add_argument("--lexical-only", action="store_true", help="Run the offline lexical demo only")
     args = parser.parse_args(argv)
@@ -227,13 +227,11 @@ def main(argv=None) -> int:
             supplied = {row["case_id"]: row["retrieved_artifacts"] for row in report["questions"]}
             dataset = benchmark.evaluation_dataset(supplied, questions_by_case)
             status = run_evaluation(
-                ["--model", args.model, "--output", str(args.output_dir / f"{method}-analysis.json")],
+                ["--model", args.model or chat_model_id(DEFAULT_MODEL), "--output", str(args.output_dir / f"{method}-analysis.json")],
                 default_prompt=CONTEXT_PROMPT,
                 make_invoker=downstream_invoker,
-                inference_configuration=OLLAMA_OPTIONS,
                 benchmark=(dataset, identity),
                 report_metadata={
-                    "provider": "ollama",
                     "execution_configuration": {"retrieval_strategy": method, "top_k": args.k},
                     "supplied_artifacts": supplied,
                 },

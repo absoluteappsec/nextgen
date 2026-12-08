@@ -10,18 +10,11 @@ from pathlib import Path
 from langsmith import tracing_context
 
 from ex22_data import SPLITS, Scores, load_calibration, load_split
-from baseline_eval import CLIENT_CONFIG, INFERENCE, bedrock_invoker, main as run_baseline, save_report
+from baseline_eval import DEFAULT_MODEL, chat_model_id, chat_options, chat_provider, chat_invoker, main as run_baseline, save_report
+from course_chat import HOSTED_COMPARE_MODEL
 from evaluation import ModelResponse, rate
 from experiments import BASELINE_PROMPT, Gates, compare_reports, load_report, report_quality, scripted_reports
-from llm_judge_eval import DEFAULT_JUDGE, JUDGE_MAX_TOKENS, PAIRWISE, RUBRIC, RUBRIC_VERSION, LLMJudge, unwrap_response
-
-ANALYSIS_MODELS = {
-    "nova_micro": "us.amazon.nova-micro-v1:0",
-    "nova_lite": "us.amazon.nova-lite-v1:0",
-    "nova_2_lite": "us.amazon.nova-2-lite-v1:0",
-    "llama4_scout": "us.meta.llama4-scout-17b-instruct-v1:0",
-    "claude_haiku": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-}
+from llm_judge_eval import DEFAULT_JUDGE, PAIRWISE, RUBRIC, RUBRIC_VERSION, Judgment, LLMJudge, Preference, unwrap_response
 
 # These are intentionally imperfect scripted judge outputs, independent of the answer key.
 SCRIPTED_REVIEWS = {
@@ -68,9 +61,13 @@ def scripted_pairwise(_):
 
 
 def judge_metadata(model_id, prompt, live):
-    return {"source": "Bedrock" if live else "scripted demonstration", "model_id": model_id if live else None,
+    return {"source": chat_provider() if live else "scripted demonstration", "model_id": model_id if live else None,
             "rubric_version": RUBRIC_VERSION, "prompt_sha256": sha256(prompt.encode()).hexdigest(),
-            "inference": {**INFERENCE, "max_tokens": JUDGE_MAX_TOKENS, "client": CLIENT_CONFIG} if live else None}
+            "inference": {**chat_options(), "format": "json_schema"} if live else None}
+
+
+def live_judge(model_id, prompt, contract):
+    return LLMJudge(chat_invoker(model_id, prompt, format=contract.model_json_schema()))
 
 
 def calibration_demo(args):
@@ -80,7 +77,7 @@ def calibration_demo(args):
     if args.pairwise:
         items = {item.id: item for item in calibration.responses}
         first, second = items["concise"], items["verbose-wrong"]
-        judge = (LLMJudge(bedrock_invoker(args.judge_model, PAIRWISE, max_tokens=JUDGE_MAX_TOKENS))
+        judge = (live_judge(args.judge_model, PAIRWISE, Preference)
                  if args.live else LLMJudge(scripted_pairwise))
         result = {"evaluator": judge_metadata(args.judge_model, PAIRWISE, args.live),
                   "version": calibration.version, "repetitions": args.runs, "case_id": first.case_id}
@@ -89,7 +86,7 @@ def calibration_demo(args):
         return {**result, "pairs": trials, "order_agreement": rate(
             sum(trial["order_consistent"] for trial in resolved), len(resolved)),
                 "resolved_pairs": rate(len(resolved), len(trials))}
-    judge = (LLMJudge(bedrock_invoker(args.judge_model, RUBRIC, max_tokens=JUDGE_MAX_TOKENS))
+    judge = (live_judge(args.judge_model, RUBRIC, Judgment)
              if args.live else scripted_judge(calibration))
     return {"evaluator": judge_metadata(args.judge_model, RUBRIC, args.live),
             **calibrate(calibration, cases, judge, args.runs)}
@@ -103,10 +100,10 @@ def benchmark(args):
     statuses = []
     for model, path in zip((args.first, args.second), paths, strict=True):
         statuses.append(run_baseline(
-            ["--model", ANALYSIS_MODELS.get(model, model), "--runs", str(args.runs),
+            ["--model", model, "--runs", str(args.runs),
              "--prompt", str(args.prompt), "--output", str(path)],
             default_prompt=BASELINE_PROMPT, benchmark=(dataset, raw), make_invoker=benchmark_invoker,
-            report_metadata={"dataset_split": args.split, "provider": "aws-bedrock",
+            report_metadata={"dataset_split": args.split, "provider": chat_provider(),
                              "execution_configuration": {"harness": "direct", "tools": [], "skill": None,
                                                          "response_envelope": "raw_or_single_json_fence"}},
         ))
@@ -114,8 +111,8 @@ def benchmark(args):
     return max(statuses)
 
 
-def benchmark_invoker(model_id, prompt, aws_configuration):
-    invoke = bedrock_invoker(model_id, prompt, aws_configuration)
+def benchmark_invoker(model_id, prompt):
+    invoke = chat_invoker(model_id, prompt)
     return lambda sample: unwrap_response(invoke(sample))
 
 
@@ -144,7 +141,7 @@ def dispatch(args):
             result["source"] = "scripted classroom demonstration"
         if args.judge_model:
             dataset, raw = load_split(args.split)
-            judge = LLMJudge(bedrock_invoker(args.judge_model, RUBRIC, max_tokens=JUDGE_MAX_TOKENS))
+            judge = live_judge(args.judge_model, RUBRIC, Judgment)
             result["judge_evaluator"] = judge_metadata(args.judge_model, RUBRIC, True)
             result["quality"] = report_quality(baseline, variant, dataset, raw, judge)
     if args.output:
@@ -162,10 +159,12 @@ def main(argv=None):
     compare.add_argument("--gates", type=Path, help="Optional JSON acceptance criteria")
     compare.add_argument("--enforce", action="store_true", help="Exit 1 if a gate fails")
     compare.add_argument("--split", choices=SPLITS, default="regression", help="Source dataset for optional live judging")
-    compare.add_argument("--judge-model", help="Opt in to live rubric review using this Bedrock model ID")
-    live = commands.add_parser("benchmark", help="Run a matched live Bedrock model comparison")
-    live.add_argument("first", nargs="?", default="nova_2_lite")
-    live.add_argument("second", nargs="?", default="claude_haiku")
+    compare.add_argument("--judge-model", help="Opt in to live rubric review using this model ID")
+    live = commands.add_parser("benchmark", help="Run a matched live model comparison")
+    live.add_argument("first", nargs="?", default=chat_model_id(DEFAULT_MODEL))
+    live.add_argument("second", nargs="?", default=(
+        HOSTED_COMPARE_MODEL if chat_provider() == "cheaperinference" else "qwen3.5:2b"
+    ))
     live.add_argument("--split", choices=SPLITS, default="development")
     live.add_argument("--prompt", type=Path, default=BASELINE_PROMPT, help="Exercise 00a-compatible prompt for both models")
     live.add_argument("--runs", type=int, default=1)
@@ -174,7 +173,7 @@ def main(argv=None):
     calibration.add_argument("--live", action="store_true")
     calibration.add_argument("--runs", type=int, default=1)
     calibration.add_argument("--pairwise", action="store_true")
-    calibration.add_argument("--judge-model", default=DEFAULT_JUDGE)
+    calibration.add_argument("--judge-model", default=chat_model_id(DEFAULT_JUDGE))
     trace = commands.add_parser("trace", help="Review the mocked Exercise 08 stage handoffs")
     trace.add_argument("--input", type=Path, help="Saved Exercise 08 failure_demo.py report")
     trace.add_argument("--langsmith-local", action="store_true", help="Show local LangSmith run nesting without upload")

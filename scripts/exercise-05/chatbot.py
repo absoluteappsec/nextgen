@@ -6,11 +6,14 @@ from langchain_core._api.deprecation import LangChainDeprecationWarning
 warnings.filterwarnings("ignore", category=LangChainDeprecationWarning)
 
 from langchain_core.prompts import PromptTemplate
-from langchain_aws import ChatBedrock
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from course_chat import create_chat_model
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 from langchain_community.vectorstores import FAISS
-from langchain_aws import BedrockEmbeddings
+from langchain_ollama import OllamaEmbeddings
 from langchain_core.runnables.history import RunnableWithMessageHistory
 from langchain_core.chat_history import BaseChatMessageHistory
 from langchain_core.messages import HumanMessage, AIMessage, BaseMessage, get_buffer_string
@@ -22,10 +25,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-faiss_db_path = os.path.join(SCRIPT_DIR, "..", "..", "vector_databases", "acmeco_sec_guide.faiss")
+faiss_db_path = os.path.join(SCRIPT_DIR, "..", "..", "vector_databases", "acmeco_sec_guide_ollama.faiss")
 db = FAISS.load_local(
     faiss_db_path,
-    BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0"),
+    OllamaEmbeddings(model="embeddinggemma"),
     allow_dangerous_deserialization=True,
 )
 
@@ -34,11 +37,9 @@ retriever = db.as_retriever(
     search_kwargs={"k": 30},
 )
 
-# Initialize the ChatBedrock LLM
-llm = ChatBedrock(
-    #model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    model_id="qwen.qwen3-coder-30b-a3b-v1:0",
-    model_kwargs={"temperature": 0.1},
+llm = create_chat_model(
+    format=None,
+    temperature=0.1,
 )
 
 # Define the chat template with chat history

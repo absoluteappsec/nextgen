@@ -1,7 +1,7 @@
 """Provider-independent inputs, response validation, and binary scoring.
 
 Start with evaluate_case() for one attempt and calculate_metrics() for a
-group of attempts. The same functions work with Bedrock and test doubles.
+group of attempts. The same functions work with Ollama and test doubles.
 """
 
 import json

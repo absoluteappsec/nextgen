@@ -13,7 +13,6 @@ sys.path[:0] = [str(SCRIPTS / name) for name in ("exercise-00a", "exercise-08")]
 from evaluation import TOKEN_USAGE_ADAPTER, ModelResponse, Sample, execution_error_details, response_json
 from workflow_contracts import Decision
 
-EVIDENCE_MAX_TOKENS = 512
 JSON_FENCE = re.compile(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", re.IGNORECASE | re.DOTALL)
 
 

@@ -15,15 +15,14 @@ HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / "exercise-01a/skills/application-discovery/scripts")]
 
-from course_evidence import DECISION_FORMAT, EVIDENCE_MAX_TOKENS, numbered, review
-from baseline_eval import CLIENT_CONFIG, INFERENCE, bedrock_invoker, save_report
+from course_evidence import DECISION_FORMAT, numbered, review
+from baseline_eval import DEFAULT_MODEL, chat_model_id, chat_provider, chat_options, chat_invoker, save_report
 from evaluation import Case, Dataset, GroundTruth, NonBlank, Sample, StrictModel, classify, rate
 from list_routes import dotted
 from pydantic import Field, PositiveInt
 from workflow_contracts import SourceRef
 
 FIXTURES = HERE / "fixtures"
-DEFAULT_MODEL = "us.amazon.nova-2-lite-v1:0"
 MODES = ("direct", "hybrid")
 MAX_SOURCE_BYTES = 64 * 1024
 PROMPT = """Review the supplied Python for SQL injection under the stated assumptions.
@@ -219,21 +218,21 @@ def main(argv=None):
     parser.add_argument("--discover-only", action="store_true", help="Run structural discovery offline")
     parser.add_argument("--source", type=Path, help="Optionally review one trusted local VTM Python file")
     parser.add_argument("--source-mode", choices=MODES, help="Choose a strategy for --source (default: hybrid)")
-    parser.add_argument("--model-id", default=DEFAULT_MODEL,
-                        help=f"Bedrock model or inference profile for both strategies (default: {DEFAULT_MODEL})")
+    parser.add_argument("--model-id", default=chat_model_id(DEFAULT_MODEL),
+                        help="Model ID for both strategies")
     parser.add_argument("--output", type=Path, help="Save JSON to a new file in an existing directory")
     args = parser.parse_args(argv)
     if args.source_mode and not args.source:
         parser.error("--source-mode requires --source")
     try:
         invoke = (None if args.discover_only
-                  else bedrock_invoker(args.model_id, PROMPT, max_tokens=EVIDENCE_MAX_TOKENS))
+                  else chat_invoker(args.model_id, PROMPT))
         result = (inspect_file(args.source, invoke, args.source_mode or "hybrid") if args.source
                   else benchmark(*load_fixture(), invoke=invoke))
         if invoke:
             result["model"] = {"id": args.model_id, "system_prompt": PROMPT,
-                               "inference": {**INFERENCE, "max_tokens": EVIDENCE_MAX_TOKENS},
-                               "client_config": CLIENT_CONFIG}
+                               "inference": chat_options(),
+                               "provider": chat_provider()}
         if args.output:
             save_report(args.output, result)
         print(json.dumps(result, indent=2))

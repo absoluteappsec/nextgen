@@ -7,9 +7,11 @@ from pydantic import ValidationError
 
 from course_fixtures import CONTEXT_DIR, load_course_fixtures
 
-from baseline_eval import build_messages, main as run_evaluation
+from baseline_eval import (
+    DEFAULT_MODEL, build_messages, create_chat_model, main as run_evaluation,
+    chat_completion_reason, chat_invoker, with_chat_format,
+)
 from context_data import artifacts_for_mode
-from context_eval import DEFAULT_MODEL, OLLAMA_OPTIONS, create_ollama_model, ollama_completion_reason, ollama_invoker
 from evaluation import ModelResponse
 from retrieval_eval import score_retrieval
 from source_reader import ReadSourceInput, SourceResult
@@ -94,13 +96,13 @@ def invoke_with_tool(model, bound_model, tool, prompt, sample, trace: dict) -> M
         if not requests:
             return ModelResponse(
                 text=reply.text, token_usage=total_usage(trace["turn_usage"]),
-                stop_reason=ollama_completion_reason(reply),
+                stop_reason=chat_completion_reason(reply),
             )
 
         remaining = MAX_TOOL_REQUESTS - trace["tool_requests"]
         trace["tool_requests"] += len(requests)
-        stop_reason = ollama_completion_reason(reply)
-        if not offers_tool or len(requests) > remaining or stop_reason not in (None, "end_turn"):
+        stop_reason = chat_completion_reason(reply)
+        if not offers_tool or len(requests) > remaining or stop_reason not in (None, "end_turn", "tool_use"):
             # Reject the whole turn rather than execute a subset without matching results.
             category = "tool_budget" if not offers_tool or len(requests) > remaining else "incomplete_tool_turn"
             reject_requests(trace, requests, turn, category)
@@ -154,8 +156,8 @@ def tool_invoker(model_id, prompt, *, store, cases, traces):
         traces.append(trace)
         try:
             if bound_model is None:
-                model = create_ollama_model(model_id)
-                bound_model = model.bind_tools([tool], format=None)
+                model = create_chat_model(model_id)
+                bound_model = with_chat_format(model, None).bind_tools([tool])
             return invoke_with_tool(model, bound_model, tool, prompt, sample, trace)
         finally:
             summarize_reads(trace, case.relevant)
@@ -181,7 +183,6 @@ def main(argv=None) -> int:
     configuration = {"context_mode": "tool" if args.mode == "tool" else ("relevant" if args.mode == "curated" else "snippet")}
     supplied = {case_id: ids or [] for case_id, ids in selected.items()}
     metadata = {
-        "provider": "ollama",
         "execution_configuration": configuration,
         "supplied_artifacts": supplied,
     }
@@ -191,7 +192,7 @@ def main(argv=None) -> int:
         }
         return run_evaluation(
             benchmark_args, default_prompt=CONTEXT_PROMPT,
-            make_invoker=ollama_invoker, default_model=DEFAULT_MODEL, inference_configuration=OLLAMA_OPTIONS,
+            make_invoker=chat_invoker, default_model=DEFAULT_MODEL,
             benchmark=(dataset, benchmark.identity()), report_metadata=metadata,
         )
 
@@ -203,14 +204,14 @@ def main(argv=None) -> int:
     )
     metadata["tool_attempts"] = traces
 
-    def make_invoker(model_id, prompt, aws_configuration):
+    def make_invoker(model_id, prompt):
         return tool_invoker(
             model_id, prompt, store=store, cases=benchmark.manifest.cases, traces=traces,
         )
 
     status = run_evaluation(
         benchmark_args, default_prompt=CONTEXT_PROMPT, make_invoker=make_invoker,
-        default_model=DEFAULT_MODEL, inference_configuration=OLLAMA_OPTIONS,
+        default_model=DEFAULT_MODEL,
         benchmark=(dataset, benchmark.identity()), report_metadata=metadata,
     )
     for trace in traces:

@@ -34,11 +34,6 @@ retriever = db.as_retriever(
     search_kwargs={"k": 30},
 )
 
-# Initialize the ChatBedrock LLM
-#llm = ChatBedrock(
-#    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-#    model_kwargs={"temperature": 0.1},
-#)
 
 llm = Ollama(
     model="gemma4:e2b",

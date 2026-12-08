@@ -14,11 +14,12 @@ sys.path[:0] = [str(EXERCISE_DIR.parent / name) for name in ("exercise-04a", "ex
 
 from course_fixtures import CONTEXT_DIR, ContextManifest
 
+from baseline_eval import chat_model_id, chat_options, chat_provider, create_chat_model, save_report
+
 from agent_workflow import (
     CONTRACTS, MODEL_LIMIT, RECURSION_LIMIT, STAGE_SECONDS, TOOL_LIMIT, WORKFLOW_SECONDS,
     run_workflow, timestamp,
 )
-from baseline_eval import CLIENT_CONFIG, DEFAULT_MODEL, INFERENCE, create_bedrock_model, prepare_bedrock_environment, save_report
 from skill_files import load_skill
 from source_reader import FixtureStore
 from workflow_contracts import SourceRef
@@ -26,8 +27,8 @@ from workflow_metrics import aggregate, fixture_truth, score_case, total_usage
 
 INPUT_FILES = ("billing_routes.py", "invoice_policy.py", "operations_policy.py")
 FIXTURE_CASES = ("invoice-detail", "invoice-receipt")
+DEFAULT_MODEL = "qwen3.5:2b"
 DEFAULT_INSTRUCTIONS = EXERCISE_DIR / "stage_instructions.json"
-MAX_TOKENS = 1400
 
 
 def load_instructions(path):
@@ -99,7 +100,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--modes", nargs="+", default=["direct", "orchestrated"], choices=["direct", "orchestrated", "no-validation"])
     parser.add_argument("--runs", type=int, default=1)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--model", default=chat_model_id(DEFAULT_MODEL))
     parser.add_argument("--instructions", type=Path, default=DEFAULT_INSTRUCTIONS)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--vtm-dir", type=Path, help="Directory inside a dedicated, trusted VTM checkout")
@@ -121,11 +122,14 @@ def main(argv=None):
         parser.error(str(exc))
 
     # Same course profile and client defaults. Allow more output for the stage schemas.
-    prepare_bedrock_environment(None)
-    configuration = {"model_id": args.model, "inference": {**INFERENCE, "max_tokens": MAX_TOKENS}, "client": CLIENT_CONFIG}
+    configuration = {
+        "provider": chat_provider(),
+        "model_id": args.model,
+        "inference": {**chat_options(), "format": "stage_schema", "tool_turn_format": None},
+    }
     @cache
     def get_model():
-        return create_bedrock_model(args.model, None).model_copy(update={"max_tokens": MAX_TOKENS})
+        return create_chat_model(args.model, format=None)
 
     try:
         runs, fingerprint = run_benchmark(args, instructions, skill, get_model)

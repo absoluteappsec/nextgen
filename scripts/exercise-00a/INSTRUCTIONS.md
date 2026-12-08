@@ -1,12 +1,13 @@
 # Exercise 00a · Establish a security analysis baseline
 
+For classes using CheaperInference, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). The model and timing details below describe the local Ollama runs.
 Start with a known set of cases, measure the current behavior, and save the results. In later exercises, rerun the same cases after changing a prompt, adding context, or introducing skills, tools, and agents. Change one part of the system at a time so you can compare its results to the baseline.
 
 ## Run the baseline
 
-Use the course's Python 3.12 environment and pinned `requirements.txt`. Use the same AWS credentials and region or profile as the other Bedrock exercises. The runner loads `.env` through the course's existing dotenv convention. Keep credentials and `.env` files out of Git.
+Use the course Python 3.12 environment and pinned `requirements.txt`. Start Ollama and run `ollama pull gemma4:e2b`.
 
-The default US Nova Micro inference profile accepts requests from `us-east-1`, `us-east-2`, and `us-west-2`. If your course account uses another region, pass a compatible model or inference profile ID with `--model`. For example, use `--model eu.amazon.nova-micro-v1:0` with a supported EU source region. [AWS Nova Micro model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html)
+The default model is `gemma4:e2b`. To use another model, pull it into Ollama first and pass its tag with `--model`.
 
 1. From the repository root, run the baseline as provided.
 
@@ -14,7 +15,7 @@ The default US Nova Micro inference profile accepts requests from `us-east-1`, `
    python scripts/exercise-00a/baseline_eval.py
    ```
 
-   The default makes six independent requests to Amazon Nova Micro. The runner prints the result of each case and saves a timestamped JSON report under `scripts/exercise-00a/results/`. Keep that report as your **baseline**, the reference measurement you will compare with later runs.
+   The default makes six independent requests to Gemma 4 E2B. The runner prints the result of each case and saves a timestamped JSON report under `scripts/exercise-00a/results/`. Keep that report as your **baseline**, the reference measurement you will compare with later runs.
 
 2. Repeat with the same settings. This command records two passes together so you can compare case IDs within one report. Keep the same model, prompt, and dataset for this comparison.
 
@@ -22,9 +23,11 @@ The default US Nova Micro inference profile accepts requests from `us-east-1`, `
    python scripts/exercise-00a/baseline_eval.py --runs 2
    ```
 
-   Model responses can vary across executions even at temperature zero. A case is **consistent** if every run returns the same valid binary classification, **inconsistent** if valid runs disagree, and **incomplete** if some or all runs have no valid classification and the available labels agree. Case-level consistency measures agreement even when the classification is wrong.
+   Model responses can vary across executions with the same settings. A case is **consistent** if every run returns the same valid binary classification, **inconsistent** if valid runs disagree, and **incomplete** if some or all runs have no valid classification and the available labels agree. Case-level consistency measures agreement even when the classification is wrong.
 
 3. Open the saved JSON and find the prediction, ground truth, outcome, and time for each case. Review any failed or invalid responses alongside incorrect predictions. When both runs return the same label, compare their explanations and categories too.
+
+For 30–40 students running once, the baseline uses 180–240 local calls across their machines. In one Gemma run all six responses were valid and four classifications were correct in about seven seconds.
 
 ## Follow one case through the code
 
@@ -52,7 +55,7 @@ The default US Nova Micro inference profile accepts requests from `us-east-1`, `
 | Classification coverage | Valid predictions divided by all attempted cases. |
 | Successful and correct | Correct predictions divided by all attempted cases. Use this alongside accuracy to account for attempts without a valid answer. |
 
-A zero denominator appears as `undefined` in the terminal and `null` in JSON. An **execution failure** occurs when the model call raises an error, such as an AWS access failure or timeout. An **invalid response** occurs when a call returns without a usable answer, such as malformed JSON or a missing field. Both lower coverage and remain outside the confusion matrix. The report includes token usage when the integration provides it.
+A zero denominator appears as `undefined` in the terminal and `null` in JSON. An **execution failure** occurs when the model call raises an error, such as a local connection failure or timeout. An **invalid response** occurs when a call returns without a usable answer, such as malformed JSON or a missing field. Both lower coverage and remain outside the confusion matrix. The report includes token usage when the integration provides it.
 
 The score measures binary agreement with the ground truth. Inspect `vulnerability_type` and `reason` yourself to assess the quality of the analysis. Vulnerability verification requires its own evidence.
 
@@ -64,7 +67,7 @@ The score measures binary agreement with the ground truth. Inspect `vulnerabilit
 - What does this small, balanced dataset leave out? What additional cases would test whether an improvement generalizes?
 - What single change would you try next? Which metric and case outcomes would show whether it helped?
 
-After you save the baseline, you can use `--prompt PATH` for a different prompt, `--model ID` for another Bedrock model or inference profile, and `--output PATH` to save to a new JSON file of your choice. Keep your original report and compare by case ID using the dataset version and hash.
+After you save the baseline, you can use `--prompt PATH` for a different prompt, `--model ID` for another Ollama model, and `--output PATH` to save to a new JSON file of your choice. Keep your original report and compare by case ID using the dataset version and hash.
 
 Run the offline tests from the repository root.
 

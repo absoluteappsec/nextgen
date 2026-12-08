@@ -1,8 +1,9 @@
 # Exercise 01 · Evaluate prompt changes
 
-Measure how changing the instructions affects security code review. Use the same six cases and Bedrock runner from Exercise 00a. A **prompt** is the text that tells the model what to do. The runner supplies the same code and application assumptions and validates the model's response. Each prompt includes the instructions for the required JSON format.
+For classes using CheaperInference, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). The model and timing details below describe the local Ollama runs.
+Measure how changing the instructions affects security code review. Use the same six cases and Ollama runner from Exercise 00a. A **prompt** is the text that tells the model what to do. The runner supplies the same code and application assumptions and validates the model's response. Each prompt includes the instructions for the required JSON format.
 
-Use your Python 3.12 course environment and the same Bedrock configuration as [Exercise 00a](../exercise-00a/INSTRUCTIONS.md). Run the commands from the repository root. The examples use the course's default Nova Micro profile and two runs per prompt, or twelve model calls per report. If you selected a different model in Exercise 00a, pass that same `--model ID` to every benchmark command. Use the same AWS region and profile throughout.
+Use the Python 3.12 environment and running Ollama server from [Exercise 00a](../exercise-00a/INSTRUCTIONS.md). The examples use `gemma4:e2b` with two repetitions, or twelve calls per report. If you chose another local model, use the same `--model ID` in every command.
 
 ## 1. Inspect your baseline
 
@@ -58,7 +59,7 @@ To isolate the effect of the worked examples, use the original task-specific rep
 python scripts/exercise-01/compare_results.py scripts/exercise-00a/results/ex01-task-specific.json scripts/exercise-00a/results/ex01-custom.json scripts/exercise-00a/results/ex01-few-shot.json
 ```
 
-The comparer warns and skips pairs with conflicting recorded settings, AWS regions or configured profiles, dataset identities, schemas, scoring versions, or run counts. If a report lacks AWS metadata, confirm the same AWS setup was used. Older reports may also lack explicit schema and scoring metadata. A comparison involving one of these reports is provisional, so rerun the configuration named in the warning to verify those settings.
+The comparer checks the provider, model settings, dataset identity, output schema, scoring version, and run count. Historical AWS reports can include region and profile checks. Rerun a configuration if its metadata is incomplete.
 
 - Start with the successful-and-correct rate and coverage. Higher accuracy with lower coverage can mean the prompt returned usable answers only on easier cases. Check invalid outputs and execution failures separately.
 - Compare precision and recall alongside their denominators. Look at specific cases that changed, such as a false negative becoming a true positive or a previously correct decision becoming a false positive. Check whether each change repeats.
@@ -84,7 +85,9 @@ Which parts of the prompt would you want to reuse on a different codebase? Consi
 
 Use this exercise early in the course. Have students predict how the prompt changes will affect false positives and false negatives. Then let them run the comparison on their own reports before showing these results.
 
-In a live Nova Micro benchmark, each prompt ran twice on the same six cases with the same model settings. All responses were valid.
+The current workflow uses 36 calls per student for three reports at two repetitions, or 1,080–1,440 local calls across a class of 30–40. Historical scores below are for discussion.
+
+In a historical Nova Micro benchmark, each prompt ran twice on the same six cases with the same model settings. All responses were valid.
 
 | Prompt | Correct classifications | False positives | False negatives | Precision | Recall | Total tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

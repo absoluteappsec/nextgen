@@ -1,5 +1,4 @@
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -9,11 +8,6 @@ from pathlib import Path
 from time import perf_counter
 from unittest.mock import Mock, patch
 
-import boto3
-from botocore import UNSIGNED
-from botocore.config import Config
-from botocore.stub import Stubber
-from langchain_aws import ChatBedrockConverse
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import Field
@@ -107,7 +101,7 @@ class WorkflowTests(unittest.TestCase):
         run = self.run_models(model)
         self.assertEqual(run["status"], "complete", run)
         self.assertEqual(list(run["artifacts"]), ["context", "analysis", "validation"])
-        self.assertEqual(model.offered, [[TOOL_NAME], [TOOL_NAME], [TOOL_NAME]])
+        self.assertEqual(model.offered, [[TOOL_NAME], [TOOL_NAME]])
         self.assertEqual([stage["model_invocations"] for stage in run["stages"]], [2, 1, 1])
         self.assertEqual(run["stages"][0]["tool_requests"][0]["artifact_id"], "billing-routes")
         for stage in run["stages"]:
@@ -115,7 +109,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertLessEqual(stage["started_at"], stage["completed_at"])
             self.assertEqual(stage["artifact_ref"], "artifacts." + stage["stage"])
 
-    def test_stubbed_bedrock_validates_a_nonempty_finding_with_independent_read(self):
+    def test_stubbed_ollama_validates_a_nonempty_finding_with_independent_read(self):
         candidate = analysis_reply().model_copy(update={"content": json.dumps({
             **json.loads(analysis_reply().text), "candidates": [CANDIDATE],
         })})
@@ -123,44 +117,28 @@ class WorkflowTests(unittest.TestCase):
             "candidate_id": "candidate", "outcome": "supported", "explanation": "Only session authentication runs.",
             "evidence": [LOCATION], "unresolved_assumptions": [],
         }])
+        from baseline_eval import create_chat_model
 
-        def tool_response(call_id):
-            return [{"toolUse": {"toolUseId": call_id, "name": TOOL_NAME, "input": {"artifact": "billing-routes"}}}]
-
-        def artifact_response(name, message):
-            return [{"toolUse": {"toolUseId": "handoff", "name": name, "input": json.loads(message.text)}}]
-
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
-            "AWS_CONFIG_FILE": str(Path(folder) / "no-config"),
-            "AWS_SHARED_CREDENTIALS_FILE": str(Path(folder) / "no-credentials"),
-            "AWS_EC2_METADATA_DISABLED": "true",
-        }, clear=True):
-            client = boto3.Session().client("bedrock-runtime", region_name="us-east-1", config=Config(signature_version=UNSIGNED))
-            model = ChatBedrockConverse(model_id=DEFAULT_MODEL, client=client, bedrock_client=Mock())
-            client.converse = Mock(wraps=client.converse)
-            with Stubber(client) as stub:
-                for reason, content in (
-                    ("tool_use", tool_response("collect-read")), ("tool_use", artifact_response("ContextArtifact", context_reply())),
-                    ("end_turn", [{"text": candidate.text}]),
-                    ("tool_use", tool_response("validate-read")), ("tool_use", artifact_response("ValidationArtifact", validated)),
-                ):
-                    stub.add_response("converse", {
-                        "stopReason": reason, "output": {"message": {"role": "assistant", "content": content}},
-                        "usage": {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
-                        "metrics": {"latencyMs": 1},
-                    })
-                run = self.run_models(model)
-                self.assertEqual(run["status"], "complete", run)
-                stub.assert_no_pending_responses()
-        turns = [call.kwargs for call in client.converse.call_args_list]
+        model = create_chat_model(DEFAULT_MODEL, format=None)
+        read = {"role": "assistant", "content": "", "tool_calls": [{
+            "function": {"name": TOOL_NAME, "arguments": {"artifact": "billing-routes"}},
+        }]}
+        done = {"done": True, "done_reason": "stop", "prompt_eval_count": 10, "eval_count": 5}
+        messages = [read, {"content": context_reply().text}, {"content": candidate.text},
+                    read, {"content": validated.text}]
+        with patch.object(model._client, "chat", side_effect=[
+            iter([{**done, "message": message}]) for message in messages
+        ]) as chat:
+            run = self.run_models(model)
+        self.assertEqual(run["status"], "complete", run)
+        turns = [call.kwargs for call in chat.call_args_list]
         for index in (0, 3):
-            self.assertEqual(turns[index]["toolConfig"]["toolChoice"], {"any": {}})
-            self.assertEqual(turns[index]["toolConfig"]["tools"][0]["toolSpec"]["name"], TOOL_NAME)
-        self.assertNotIn("toolConfig", turns[2])
-        self.assertIn("ContextArtifact", [tool["toolSpec"]["name"] for tool in turns[1]["toolConfig"]["tools"]])
+            self.assertEqual(turns[index]["tools"][0]["function"]["name"], TOOL_NAME)
+        self.assertNotIn("tools", turns[2])
+        self.assertEqual(turns[2]["format"]["title"], "AnalysisArtifact")
         self.assertEqual(run["artifacts"]["validation"]["decisions"][0]["outcome"], "supported")
-        self.assertIn("validate-read", json.dumps(turns[-1]["messages"]))
         self.assertEqual(total_usage(run["stages"])["total_tokens"], 75)
+
 
     def test_truncated_or_mixed_tool_turn_never_dispatches_a_read(self):
         truncated = read_calls(1)
@@ -297,8 +275,7 @@ class WorkflowTests(unittest.TestCase):
             model = Mock()
             model.model_copy.return_value = model
             model.invoke.return_value = analysis_reply()
-            with (patch("deepagent_sast_demo.prepare_bedrock_environment"),
-                  patch("deepagent_sast_demo.create_bedrock_model", return_value=model), redirect_stdout(StringIO())):
+            with (patch("deepagent_sast_demo.create_chat_model", return_value=model), redirect_stdout(StringIO())):
                 main(["--modes", "direct", "--instructions", str(prompt), "--output", str(output)])
             report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(report["instructions"], instructions)

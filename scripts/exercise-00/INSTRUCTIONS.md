@@ -1,7 +1,7 @@
 # Exercise 0x00 - Lab Setup
 
 ## Objective
-Install all libraries and support software needed to execute course scripts. Test functionality for both local (Ollama) and remote (AWS Bedrock) LLM access.
+Install all libraries and support software needed to execute course scripts. Verify local Ollama inference and retrieval.
 
 ## Instructions
 ### 1. Clone Repository
@@ -25,10 +25,16 @@ Install the required python packages
 pip install -r requirements.txt
 ```
 
-### 4. Configure the Environment (AWS Bedrock)
-If you're using Ollama, follow the alternate setup below.
+### 4. Start Ollama and pull the models
 
-Use the AWS access and region provided by your instructor. If you received credentials for a `.env` file, create it at the repository root alongside `requirements.txt`. Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION`. Include `AWS_SESSION_TOKEN` if your instructor supplied one.
+For a class using issued CheaperInference keys, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). This chatbot still needs Ollama and `embeddinggemma` to query the supplied index. The local generation model is only needed for local chat.
+
+Start the Ollama app or run `ollama serve` in a separate terminal. Then run:
+
+```sh
+ollama pull gemma4:e2b
+ollama pull embeddinggemma
+```
 
 ### 5. Test Setup
 From the repository root, run the chatbot.
@@ -45,31 +51,4 @@ I can help you explore and understand the OWASP Juice Shop codebase.
 
 You: exit
 Goodbye!
-```
-
-## Extras
-### Alternate Instructions for Ollama/Local Only LLMs
-
-### 4. Configure the Environment (Ollama)
-Make sure Ollama is running locally with required models installed
-
-```sh
-ollama list
-```
-Should see EmbeddingGemma and Gemma3 installed
-```
-NAME                                 ID              SIZE      MODIFIED   
-embeddinggemma:latest                85462619ee72    621 MB    2 weeeks ago    
-gemma3:latest                        a2af6cc3eb7f    3.3 GB    2 weeks ago  
-```
-#### 4b. Install gemma3 (if not installed)
-```sh
-ollama pull gemma3
-ollama pull embeddinggemma
-```
-
-### 5. Test Setup
-From the repository root, run the local chatbot.
-```sh
-python scripts/exercise-00/chatbot_ollama.py
 ```

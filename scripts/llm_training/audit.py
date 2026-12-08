@@ -1,6 +1,9 @@
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
-from langchain_aws import ChatBedrockConverse
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from course_chat import create_chat_model
 from langchain_core.runnables import RunnableLambda
 from dotenv import load_dotenv
 import os
@@ -33,14 +36,13 @@ filesystem_backend = FilesystemBackend(root_dir=repo_path, virtual_mode=False)
 # ------------------------------------------------------------------------------
 # LLM Setup
 # ------------------------------------------------------------------------------
-PLAN_LLM = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+PLAN_LLM = create_chat_model(
+    format=None,
     temperature=0.6,
 )
 
-EXEC_LLM = ChatBedrockConverse(
-    #model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    model_id="qwen.qwen3-coder-30b-a3b-v1:0",
+EXEC_LLM = create_chat_model(
+    format=None,
     temperature=0.1,
 )
 
@@ -112,7 +114,7 @@ The application source code is in the current directory. Begin exploring immedia
         #   - Save partial results to disk so work isn't completely lost
         #
         # Common timeout exceptions to handle:
-        #   - botocore.exceptions.ReadTimeoutError (AWS/Bedrock)
+        #   - HTTP timeouts from the Ollama client
         #   - requests.exceptions.Timeout (HTTP clients)
         #   - TimeoutError (Python built-in)
         #   - httpx.ReadTimeout (if using httpx)

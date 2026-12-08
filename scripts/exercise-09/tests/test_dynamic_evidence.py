@@ -28,14 +28,14 @@ class ByteStream(httpx.SyncByteStream):
 
 class DynamicEvidenceTests(unittest.TestCase):
     def test_model_review_is_skipped_when_http_evidence_is_unavailable(self):
-        with patch("agentic_dast_xss.bedrock_invoker") as invoke:
+        with patch("agentic_dast_xss.chat_invoker") as invoke:
             review = interpret({"http": {"status": "execution_failure"}}, "test-model")
         invoke.assert_not_called()
         self.assertEqual(review["status"], "not_run")
         self.assertIsNone(review["decision"])
 
     def test_settled_model_verdict_requires_fixture_source(self):
-        with patch("agentic_dast_xss.bedrock_invoker") as factory:
+        with patch("agentic_dast_xss.chat_invoker") as factory:
             invoke = factory.return_value
             invoke.return_value = ModelResponse(
                 '{"candidate_id":"xss-hypothesis","outcome":"rejected","explanation":"Fixture policy",'
@@ -54,7 +54,7 @@ class DynamicEvidenceTests(unittest.TestCase):
                                  (browser_main, "agentic_dast_xss_playwright")):
                 with self.subTest(module=module), patch(f"{module}.interpret", return_value={}) as review:
                     self.assertEqual(main(["--model"]), 0)
-                    self.assertEqual(review.call_args.args[1], "us.amazon.nova-2-lite-v1:0")
+                    self.assertEqual(review.call_args.args[1], "gemma4:e2b")
 
     def test_disallowed_urls_are_rejected_before_network(self):
         urls = [

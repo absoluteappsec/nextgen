@@ -1,6 +1,7 @@
 # Exercise 06 · Hybrid Source Code Analysis
 
-**Primary student exercise · 15–20 minutes plus provider latency.** From the repository root, use Python 3.12 and the pinned environment from the [course setup](../../README.md). Discovery and tests run offline. The comparison uses the course AWS credentials, region, and dotenv setup. It defaults to the US Nova 2 Lite inference profile, `us.amazon.nova-2-lite-v1:0`.
+For classes using CheaperInference, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). The model and timing details below describe the local Ollama runs.
+**Primary student exercise · 15–20 minutes plus local inference time.** From the repository root, use Python 3.12 and the pinned course environment. Discovery and tests run offline. For the model comparison, start Ollama and run `ollama pull gemma4:e2b`.
 
 ## 1. Inspect the candidate inventory · 4 minutes
 
@@ -24,7 +25,7 @@ For a course account in a supported EU source region, pass the EU profile to bot
 python scripts/exercise-06/sca_deterministic_few_shot.py --model-id eu.amazon.nova-2-lite-v1:0
 ```
 
-Check the profile against the account's configured source region. Existing accounts with access to the legacy Qwen3 Coder model can use `--model-id qwen.qwen3-coder-30b-a3b-v1:0` for a separate comparison. [Nova 2 Lite model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html) · [Bedrock model lifecycle](https://docs.aws.amazon.com/en_en/bedrock/latest/userguide/model-lifecycle-legacy.html)
+Use the same local Ollama model for both strategies. The default is `gemma4:e2b`.
 
 **Direct** reviews each complete, small source file. **Hybrid** reviews a candidate with its snippet and complete file context, and skips a file without a candidate. Both use the same assumptions, model, methodology, and two Django parameter-binding examples outside the benchmark. The discovery rule gives a repeatable inventory for its chosen pattern. The model can reason about binding, validation, reachability, and missing context. Driver and query semantics matter even when a project uses an ORM.
 
@@ -37,7 +38,7 @@ Read the rows for the two vulnerable cases. Compare the model's decision against
 - Compare `missed_vulnerabilities`, `incorrect_findings`, per-case evidence references, time, and token usage if provided. The label metrics score the case decision. `end_to_end_recall_with_operation_citation` also requires a reference to the annotated query line, with the same denominator. Read those citations to judge the reasoning. The report includes the fixture fingerprint, effective prompt, and model settings.
 - The dataset has four synthetic snippets with one query per file and explicit assumptions. Use it to diagnose workflow and evidence. Generalizing measured performance to real applications would require more representative labeled cases, repeated runs, and review of other database interfaces.
 
-If Bedrock is delayed, complete step 1 and run the offline scoring test. Its scripted decisions demonstrate how apparently perfect recall on classified hybrid cases can coexist with **1/2** end-to-end recall.
+If local inference is delayed, complete step 1 and run the offline scoring test. Its scripted decisions demonstrate how apparently perfect recall on classified hybrid cases can coexist with **1/2** end-to-end recall.
 
 ```console
 python -m unittest discover -s scripts/exercise-06/tests -v
@@ -45,7 +46,7 @@ python -m unittest discover -s scripts/exercise-06/tests -v
 
 ## Optional extended review · VTM
 
-Use a trusted local checkout of Vulnerable Task Manager, such as the Exercise 08 checkout. Inspect one explicitly selected Python file. The hybrid run reviews at most four discovered calls and reports any remaining candidate count. A direct run can review a file even when the rule finds zero calls. Both are unscored and have incomplete repository context. The entry point accepts regular Python files up to 64 KiB. Check the selected source for sensitive material before sending it to Bedrock.
+Use a trusted local checkout of Vulnerable Task Manager, such as the Exercise 08 checkout. Inspect one explicitly selected Python file. The hybrid run reviews at most four discovered calls and reports any remaining candidate count. A direct run can review a file even when the rule finds zero calls. Both are unscored and have incomplete repository context. The entry point accepts regular Python files up to 64 KiB. Check the selected source for sensitive material before reviewing it with the local model.
 
 ```console
 python scripts/exercise-06/sca_deterministic_few_shot.py --source scripts/exercise-08/repo/taskManager/models.py --discover-only
@@ -55,10 +56,10 @@ python scripts/exercise-06/sca_deterministic_few_shot.py --source scripts/exerci
 <details>
 <summary>Instructor notes</summary>
 
-Use about 4 minutes for discovery, 6 for the model comparison, and 5–10 for discussion. Start the Bedrock comparison while students read the fixtures. The deterministic reference is 3/4 query sites and a hybrid ceiling of 1/2 end-to-end vulnerability recall. Provider outputs may vary. Ask students to explain the difference between a justified static finding, a plausible but unverified candidate, and a failed analysis run. Contrast true binding with the fixed column allowlist, then ask where an alias-aware rule would need additional evidence. Use the offline scoring test if provider access is delayed.
+Use about 4 minutes for discovery, 6 for the model comparison, and 5–10 for discussion. Start the Ollama comparison while students read the fixtures. The deterministic reference is 3/4 query sites and a hybrid ceiling of 1/2 end-to-end vulnerability recall. Provider outputs may vary. Ask students to explain the difference between a justified static finding, a plausible but unverified candidate, and a failed analysis run. Contrast true binding with the fixed column allowlist, then ask where an alias-aware rule would need additional evidence. Use the offline scoring test if provider access is delayed.
 
-Before class, run the comparison with the students' AWS profile and check response validity and timing. A full comparison makes seven requests per student, or 196 requests for 28 students. If the account throttles concurrent calls, have students start discovery together and launch the model comparison in smaller groups.
+Before class, verify that students have pulled the model. One comparison makes seven calls per student, or 210–280 for a class of 30–40. A full repeat doubles that count. Inference runs on each student’s machine.
 
-In a sandbox Bedrock run, Nova 2 Lite found both vulnerable cases in direct review and one in hybrid review. Both modes incorrectly reported the fixed column mapping as vulnerable. Ask students to trace the request value through that mapping and decide whether the cited lines support the model's claim.
+In one local Gemma run, direct review found both vulnerable cases and hybrid review found one. Both modes reported one false positive. Ask students to trace the value through the fixed column mapping and judge whether the cited lines support the claim.
 
 </details>

@@ -114,14 +114,15 @@ def check_compatibility(baseline: SavedReport, variant: SavedReport, *, allow_mo
             mismatches.append("prediction schema")
     if any(config.version != EVALUATION_VERSION for config in (left_eval, right_eval) if config is not None):
         mismatches.append(f"evaluation scoring version (supported version: {EVALUATION_VERSION})")
-    for label, left, right in (
-        ("AWS source region", baseline.aws_configuration.source_region, variant.aws_configuration.source_region),
-        ("configured AWS profile", baseline.aws_configuration.configured_profile, variant.aws_configuration.configured_profile),
-    ):
-        if not left or not right:
-            caveats.append(f"{label} unverified. Confirm both reports used the same AWS setup.")
-        elif left != right:
-            mismatches.append(label)
+    if not (baseline.provider == variant.provider and baseline.provider in {"ollama", "cheaperinference"}):
+        for label, left, right in (
+            ("AWS source region", baseline.aws_configuration.source_region, variant.aws_configuration.source_region),
+            ("configured AWS profile", baseline.aws_configuration.configured_profile, variant.aws_configuration.configured_profile),
+        ):
+            if not left or not right:
+                caveats.append(f"{label} unverified. Confirm both reports used the same AWS setup.")
+            elif left != right:
+                mismatches.append(label)
     if baseline.execution_configuration != variant.execution_configuration:
         caveats.append(
             "Execution configurations differ. Review the recorded context, instruction, harness, or skill settings."

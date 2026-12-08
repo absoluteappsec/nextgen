@@ -1,6 +1,9 @@
 import os
+import sys
 import git
 import warnings
+if sys.platform == "darwin":
+    os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 warnings.filterwarnings("ignore", message=".*langchain-community.*")
 from langchain_community.document_loaders import TextLoader
 
@@ -15,9 +18,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
 
-# For BedRock
-from langchain_aws import BedrockEmbeddings
-from langchain_aws import ChatBedrock
+from langchain_ollama import OllamaEmbeddings
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from course_chat import create_chat_model
 
 # For Ollama
 #from langchain_community.embeddings import HuggingFaceEmbeddings
@@ -40,8 +43,8 @@ for dirpath, dirnames, filenames in os.walk(local_path):
     for file in filenames:
         extension = Path(file).suffix 
         if (
-            extension == '.py' or
-            file == 'requirements.txt'
+            extension in {'.ts', '.js', '.py'} or
+            file in {'package.json', 'requirements.txt'}
             ):
             try:
                 print(f"Processing {file}")
@@ -53,10 +56,10 @@ for dirpath, dirnames, filenames in os.walk(local_path):
 # UNCOMMENT FOR LLAMA
 #embeddings = HuggingFaceEmbeddings()
 
-embeddings = BedrockEmbeddings(model_id='amazon.titan-embed-text-v1')
+embeddings = OllamaEmbeddings(model="embeddinggemma")
 
 splitter = RecursiveCharacterTextSplitter(
-    chunk_size=8000,
+    chunk_size=2000,
     chunk_overlap=20
 )
 
@@ -84,12 +87,15 @@ prompt = ChatPromptTemplate.from_messages(
 # UNCOMMENT FOR OLLAMA/LLAMA
 #llm = Ollama(model="llama3.1", temperature=0.6)
 
-llm = ChatBedrock(
-    model_id='us.anthropic.claude-3-haiku-20240307-v1:0',
-    model_kwargs={"temperature": 0.6},
+llm = create_chat_model(
+    format=None,
+    temperature=0.6,
 )
 
-db = FAISS.from_documents(texts, embeddings)
+batch_size = 16
+db = FAISS.from_documents(texts[:batch_size], embeddings)
+for start in range(batch_size, len(texts), batch_size):
+    db.add_documents(texts[start:start + batch_size])
 
 retriever = db.as_retriever(
     search_type="mmr", # Also test "similarity"

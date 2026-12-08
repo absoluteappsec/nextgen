@@ -8,7 +8,11 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.globals import set_debug
-from langchain_ollama import ChatOllama, OllamaEmbeddings
+from langchain_ollama import OllamaEmbeddings
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from course_chat import create_chat_model
 
 
 # Load Env Variables
@@ -61,7 +65,7 @@ prompt = ChatPromptTemplate.from_messages(
     ]
 )
 
-llm = ChatOllama(model="gemma4:e2b", temperature=0.6, num_ctx=32768)
+llm = create_chat_model(format=None, temperature=0.6, num_ctx=32768)
 
 
 knowledge_base_file_path = os.path.join(SCRIPT_DIR, "juice_shop_knowledgebase.md")

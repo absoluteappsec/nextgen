@@ -13,7 +13,11 @@ warnings.filterwarnings("ignore", message=".*langchain-community.*")
 
 from deepagents import create_deep_agent
 from langchain.agents.middleware import AgentMiddleware
-from langchain_aws import ChatBedrockConverse, BedrockEmbeddings
+from langchain_ollama import OllamaEmbeddings
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from course_chat import create_chat_model
 from langchain_community.vectorstores import FAISS
 from langchain.tools import BaseTool
 from pydantic import BaseModel, Field
@@ -143,11 +147,11 @@ class SecurityGuideSearchTool(BaseTool):
     ) -> str:
         """Search the security guide vector database."""
         faiss_db_path = os.path.join(
-            SCRIPT_DIR, "..", "..", "vector_databases", "acmeco_sec_guide.faiss"
+            SCRIPT_DIR, "..", "..", "vector_databases", "acmeco_sec_guide_ollama.faiss"
         )
         db = FAISS.load_local(
             faiss_db_path,
-            BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0"),
+            OllamaEmbeddings(model="embeddinggemma"),
             allow_dangerous_deserialization=True,
         )
 
@@ -163,9 +167,8 @@ class SecurityGuideSearchTool(BaseTool):
 # ------------------------------------------------------------------------------
 # Agent Setup
 # ------------------------------------------------------------------------------
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    temperature=0.1,
+llm = create_chat_model(
+    format=None,
 )
 
 system_prompt = """You are an expert and helpful application security engineer.

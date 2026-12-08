@@ -2,9 +2,11 @@ import requests
 from langchain_core.documents import Document
 #from langchain_community.llms import Ollama
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
-from langchain_aws import ChatBedrock
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from course_chat import create_chat_model
 
 # Load Env Variables
 from dotenv import load_dotenv
@@ -12,9 +14,9 @@ load_dotenv()
 
 # UNCOMMENT FOR OLLAMA
 #llm = Ollama(model="gemma3", temperature=0.6)
-llm = ChatBedrock(
-    model_id='us.anthropic.claude-haiku-4-5-20251001-v1:0',
-    model_kwargs={"temperature": 0.6},
+llm = create_chat_model(
+    format=None,
+    temperature=0.6,
 )
 
 question = """
@@ -30,14 +32,13 @@ prompt = ChatPromptTemplate.from_template(template=question)
 README_URL = 'https://raw.githubusercontent.com/juice-shop/juice-shop/master/README.md'
 response = requests.get(README_URL)
 if response.status_code == 200:
-    readme_content = response.content
+    readme_content = response.text
     doc = Document(
         page_content=readme_content, 
         metadata={"source": "README.md"}
     )
     chain = (
-        {"context": RunnablePassthrough(), "question": RunnablePassthrough()}
-        | prompt
+        prompt
         | llm
         | StrOutputParser()
     )

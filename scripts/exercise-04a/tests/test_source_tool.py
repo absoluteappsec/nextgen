@@ -209,7 +209,7 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(trace["complete_artifacts"], ["billing-routes"])
 
     def test_pinned_ollama_adapter_binds_tool_and_serializes_correlated_result(self):
-        model = tool_eval.create_ollama_model(tool_eval.DEFAULT_MODEL)
+        model = tool_eval.create_chat_model(tool_eval.DEFAULT_MODEL)
         tool_request = {
             "role": "assistant",
             "content": "",
@@ -248,8 +248,8 @@ class EvaluationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for mode in ("snippet", "curated", "tool"):
                 path = Path(folder) / f"{mode}.json"
-                with patch.object(tool_eval, "ollama_invoker", return_value=Mock(return_value=ModelResponse(FINAL))), patch.object(
-                    tool_eval, "create_ollama_model", return_value=provider,
+                with patch.object(tool_eval, "chat_invoker", return_value=Mock(return_value=ModelResponse(FINAL))), patch.object(
+                    tool_eval, "create_chat_model", return_value=provider,
                 ), redirect_stdout(io.StringIO()):
                     self.assertEqual(tool_eval.main([mode, "--output", str(path)]), 0)
                 reports[mode] = json.loads(path.read_bytes())

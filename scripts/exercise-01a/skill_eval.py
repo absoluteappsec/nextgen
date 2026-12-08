@@ -12,16 +12,18 @@ from deepagents.middleware.filesystem import FilesystemMiddleware
 from deepagents.middleware.skills import SkillsMiddleware
 from langchain.agents.middleware import AgentMiddleware, ModelCallLimitMiddleware
 from langchain.agents.middleware.types import ExtendedModelResponse
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
 EXERCISE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(EXERCISE_DIR.parent / "exercise-00a"))
 
 from baseline_eval import (
     build_messages,
-    create_bedrock_model,
+    create_chat_model,
+    chat_completion_reason,
+    supports_chat_format,
+    with_chat_format,
     main as run_evaluation,
-    prepare_bedrock_environment,
 )
 from evaluation import ModelResponse
 from skill_files import Skill, load_skill
@@ -51,7 +53,14 @@ class SkillReadBoundary(AgentMiddleware):
             tool for tool in request.tools
             if not self.read_requested and getattr(tool, "name", None) == "read_file"
         ]
-        result = handler(request.override(tools=tools))
+        model = request.model
+        system = request.system_message
+        if tools and supports_chat_format(model):
+            model = with_chat_format(model, None)
+            if self.skill and system is not None and not self.read_requested:
+                system = SystemMessage(content=system.text.split("\n\nReturn only", 1)[0] +
+                                       "\n\nYour next response must be a native read_file call for " + VIRTUAL_SKILL)
+        result = handler(request.override(tools=tools, model=model, system_message=system))
         response = result.model_response if isinstance(result, ExtendedModelResponse) else result
         messages = [response] if isinstance(response, AIMessage) else response.result
         self.evidence["completed_turn_usage"].extend(
@@ -103,11 +112,10 @@ def agent_response(messages: list) -> ModelResponse:
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
         return ModelResponse(text=None, token_usage=usage or None)
     reply = messages[-1]
-    return ModelResponse(reply.text, token_usage=usage or None, stop_reason=reply.response_metadata.get("stopReason"))
+    return ModelResponse(reply.text, token_usage=usage or None, stop_reason=chat_completion_reason(reply))
 
 
-def make_agent_invoker(model_id, prompt, aws_configuration, *, skill, evidence_log):
-    prepare_bedrock_environment(aws_configuration)
+def make_agent_invoker(model_id, prompt, *, skill, evidence_log):
     scope = SkillReadBoundary(skill)
     agent = None
 
@@ -136,7 +144,7 @@ def make_agent_invoker(model_id, prompt, aws_configuration, *, skill, evidence_l
                     backend=backend, sources=["/skills"], system_prompt=SKILL_INDEX,
                 ))
             agent = create_deep_agent(
-                model=create_bedrock_model(model_id, aws_configuration),
+                model=create_chat_model(model_id),
                 system_prompt=agent_prompt(prompt, skill),
                 tools=[],
                 backend=backend,
@@ -193,6 +201,7 @@ def main(argv=None):
         backend="ephemeral_state",
         allowed_tools=["read_file"],
         tool_visibility="initial turns until the first allowed path is requested",
+        tool_turn_format="unconstrained",
         graph_model_turn_limit=MODEL_CALL_LIMIT,
     )
     if skill:
@@ -201,14 +210,15 @@ def main(argv=None):
     evidence = []
     metadata["skill_evidence"] = evidence
 
-    def make_invoker(model_id, prompt, aws_configuration):
+    def make_invoker(model_id, prompt):
         config["authored_system_prompt"] = agent_prompt(prompt, skill)
         return make_agent_invoker(
-            model_id, prompt, aws_configuration, skill=skill, evidence_log=evidence,
+            model_id, prompt, skill=skill, evidence_log=evidence,
         )
 
     status = run_evaluation(
         benchmark_args, make_invoker=make_invoker, default_prompt=TASK_PROMPT, report_metadata=metadata,
+
     )
     if skill:
         discovered = sum(skill.name in item["discovered_skills"] for item in evidence)

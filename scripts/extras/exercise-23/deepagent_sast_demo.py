@@ -7,7 +7,10 @@ For the skills-enhanced version, see: deepagent_skills_demo.py
 
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
-from langchain_aws import ChatBedrockConverse
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from course_chat import create_chat_model
 from dotenv import load_dotenv
 import os
 import git
@@ -29,8 +32,8 @@ else:
         print(f"An error occurred while cloning the repository: {e}")
 
 # LLM setup
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+llm = create_chat_model(
+    format=None,
     temperature=0.6,
 )
 

@@ -1,6 +1,5 @@
 import io
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -9,11 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import boto3
-from botocore import UNSIGNED
-from botocore.config import Config
-from botocore.stub import Stubber
-from langchain_aws import ChatBedrockConverse
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import Field
@@ -150,10 +144,8 @@ class SkillExerciseTest(unittest.TestCase):
             read_call(skill_eval.VIRTUAL_SKILL), AIMessage(content=ANSWER, usage_metadata=USAGE),
         ])
         evidence = []
-        with patch.object(skill_eval, "create_bedrock_model", return_value=model), patch.object(
-            skill_eval, "prepare_bedrock_environment",
-        ):
-            adapter = skill_eval.make_agent_invoker("mock", self.prompt, {}, skill=self.skill, evidence_log=evidence)
+        with patch.object(skill_eval, "create_chat_model", return_value=model):
+            adapter = skill_eval.make_agent_invoker("mock", self.prompt, skill=self.skill, evidence_log=evidence)
             result = evaluate_case(self.case, adapter)
         self.assertEqual(result.outcome, "FN")
         self.assertEqual(result.token_usage["total_tokens"], 50)
@@ -175,10 +167,8 @@ class SkillExerciseTest(unittest.TestCase):
             AIMessage(content=ANSWER.replace("false", '"false"')),
         ])
         evidence = []
-        with patch.object(skill_eval, "create_bedrock_model", return_value=model), patch.object(
-            skill_eval, "prepare_bedrock_environment",
-        ):
-            adapter = skill_eval.make_agent_invoker("mock", self.prompt, {}, skill=self.skill, evidence_log=evidence)
+        with patch.object(skill_eval, "create_chat_model", return_value=model):
+            adapter = skill_eval.make_agent_invoker("mock", self.prompt, skill=self.skill, evidence_log=evidence)
             result = evaluate_case(self.case, adapter)
         reply = next(message for message in model.requests[1] if isinstance(message, ToolMessage))
         self.assertEqual(reply.status, "error")
@@ -192,10 +182,8 @@ class SkillExerciseTest(unittest.TestCase):
                 read_call(skill_eval.VIRTUAL_SKILL, limit=limit), AIMessage(content=ANSWER),
             ])
             evidence = []
-            with patch.object(skill_eval, "create_bedrock_model", return_value=model), patch.object(
-                skill_eval, "prepare_bedrock_environment",
-            ):
-                adapter = skill_eval.make_agent_invoker("mock", self.prompt, {}, skill=self.skill, evidence_log=evidence)
+            with patch.object(skill_eval, "create_chat_model", return_value=model):
+                adapter = skill_eval.make_agent_invoker("mock", self.prompt, skill=self.skill, evidence_log=evidence)
                 evaluate_case(self.case, adapter)
             self.assertEqual(evidence[0]["successful_skill_reads"], 0)
 
@@ -205,42 +193,27 @@ class SkillExerciseTest(unittest.TestCase):
                 skill_eval.main(["harness", flag, "unwanted.txt"])
             self.assertEqual(error.exception.code, 2)
 
-    def test_bedrock_serializes_skill_result_when_tool_is_no_longer_offered(self):
-        with patch.dict(os.environ, {
-            "AWS_CONFIG_FILE": str(self.folder / "no-config"),
-            "AWS_SHARED_CREDENTIALS_FILE": str(self.folder / "no-credentials"),
-            "AWS_EC2_METADATA_DISABLED": "true",
-        }, clear=True):
-            client = boto3.Session().client(
-                "bedrock-runtime", region_name="us-east-1", config=Config(signature_version=UNSIGNED),
+    def test_ollama_serializes_skill_result_when_tool_is_no_longer_offered(self):
+        model = skill_eval.create_chat_model(baseline_eval.DEFAULT_MODEL)
+        done = {"done": True, "done_reason": "stop", "prompt_eval_count": 20, "eval_count": 5}
+        request = {"role": "assistant", "content": "", "tool_calls": [{
+            "function": {"name": "read_file", "arguments": {"file_path": skill_eval.VIRTUAL_SKILL}},
+        }]}
+        answer = {"role": "assistant", "content": ANSWER}
+        with patch.object(model._client, "chat", side_effect=[
+            iter([{**done, "message": request}]), iter([{**done, "message": answer}]),
+        ]) as chat, patch.object(skill_eval, "create_chat_model", return_value=model):
+            adapter = skill_eval.make_agent_invoker(
+                baseline_eval.DEFAULT_MODEL, self.prompt, skill=self.skill, evidence_log=[],
             )
-            model = ChatBedrockConverse(model_id=baseline_eval.DEFAULT_MODEL, client=client, bedrock_client=Mock())
-            client.converse = Mock(wraps=client.converse)
-            with Stubber(client) as stub:
-                for content, stop_reason in (
-                    ([{"toolUse": {
-                        "toolUseId": "read", "name": "read_file", "input": {"file_path": skill_eval.VIRTUAL_SKILL},
-                    }}], "tool_use"),
-                    ([{"text": ANSWER}], "end_turn"),
-                ):
-                    stub.add_response("converse", {
-                        "output": {"message": {"role": "assistant", "content": content}},
-                        "stopReason": stop_reason,
-                        "usage": {"inputTokens": 20, "outputTokens": 5, "totalTokens": 25},
-                        "metrics": {"latencyMs": 1},
-                    })
-                with patch.object(skill_eval, "create_bedrock_model", return_value=model), patch.object(
-                    skill_eval, "prepare_bedrock_environment",
-                ), self.assertWarnsRegex(RuntimeWarning, "converting to text"):
-                    adapter = skill_eval.make_agent_invoker(
-                        baseline_eval.DEFAULT_MODEL, self.prompt, {}, skill=self.skill, evidence_log=[],
-                    )
-                    self.assertEqual(evaluate_case(self.case, adapter).outcome, "FN")
-                stub.assert_no_pending_responses()
-        first, second = [call.kwargs for call in client.converse.call_args_list]
-        self.assertIn("toolConfig", first)
-        self.assertNotIn("toolConfig", second)
+            self.assertEqual(evaluate_case(self.case, adapter).outcome, "FN")
+        first, second = [call.kwargs for call in chat.call_args_list]
+        self.assertIsNone(first["format"])
+        self.assertIn("tools", first)
+        self.assertEqual(second["format"], "json")
+        self.assertNotIn("tools", second)
         self.assertIn(self.skill.body.splitlines()[0], json.dumps(second["messages"]))
+
 
     def test_hidden_tools_do_not_dispatch(self):
         boundary = skill_eval.SkillReadBoundary()
@@ -260,9 +233,7 @@ class SkillExerciseTest(unittest.TestCase):
         )
         path = self.folder / "edited.json"
         model = RecordingModel(responses=[AIMessage(content=ANSWER)])
-        with patch.object(skill_eval, "create_bedrock_model", return_value=model), patch.object(
-            skill_eval, "prepare_bedrock_environment",
-        ), redirect_stdout(io.StringIO()):
+        with patch.object(skill_eval, "create_chat_model", return_value=model), redirect_stdout(io.StringIO()):
             self.assertEqual(skill_eval.main(["skill", "--skill-dir", str(edited), "--output", str(path)]), 0)
         report = json.loads(path.read_bytes())
         self.assertIn("Describe which control is missing.", report["execution_configuration"]["skill"])
@@ -273,9 +244,9 @@ class SkillExerciseTest(unittest.TestCase):
         for mode in ("direct", "harness", "skill"):
             path = self.folder / f"{mode}.json"
             model = RecordingModel(responses=[AIMessage(content=ANSWER)])
-            with patch.object(baseline_eval, "bedrock_invoker", return_value=Mock(return_value=ModelResponse(ANSWER))), patch.object(
-                skill_eval, "create_bedrock_model", return_value=model
-            ), patch.object(skill_eval, "prepare_bedrock_environment"), redirect_stdout(io.StringIO()):
+            with patch.object(baseline_eval, "chat_invoker", return_value=Mock(return_value=ModelResponse(ANSWER))), patch.object(
+                skill_eval, "create_chat_model", return_value=model
+            ), redirect_stdout(io.StringIO()):
                 self.assertEqual(skill_eval.main([mode, "--output", str(path)]), 0)
             reports[mode] = compare_results.SavedReport.model_validate_json(path.read_bytes())
             if mode != "direct":
@@ -286,9 +257,7 @@ class SkillExerciseTest(unittest.TestCase):
             self.assertTrue(any("Execution configurations differ" in caveat for caveat in caveats))
 
         path = self.folder / "failure.json"
-        with patch.object(skill_eval, "create_bedrock_model", side_effect=TimeoutError), patch.object(
-            skill_eval, "prepare_bedrock_environment",
-        ), redirect_stdout(io.StringIO()):
+        with patch.object(skill_eval, "create_chat_model", side_effect=TimeoutError), redirect_stdout(io.StringIO()):
             self.assertEqual(skill_eval.main(["skill", "--output", str(path)]), 1)
         report = json.loads(path.read_bytes())
         self.assertEqual(report["aggregate_metrics"]["execution_failures"], 6)

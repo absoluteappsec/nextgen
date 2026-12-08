@@ -1,5 +1,6 @@
 # Exercise 02 · Measure the effect of context
 
+For classes using CheaperInference, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). The model and timing details below describe the local Ollama runs. Retrieval embeddings still use local Ollama.
 **10–15 minutes, plus model response time.** In Exercise 01 you varied the prompt. Here you keep the prompt fixed and vary the evidence the model receives. Use Python 3.12, the pinned course requirements, and a running local Ollama server. Start the Ollama app or run `ollama serve` in a separate terminal, then run these commands from the repository root.
 
 ```console

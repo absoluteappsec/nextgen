@@ -185,8 +185,8 @@ class AdvancedEvaluationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
             prompt = Path(directory) / "prompt.txt"
             prompt.write_text("Fixture prompt with the shared JSON contract.", encoding="utf-8")
-            with patch("run_eval.bedrock_invoker", return_value=invoke) as factory:
-                self.assertEqual(main(["benchmark", "nova_micro", "nova_2_lite",
+            with patch("run_eval.chat_invoker", return_value=invoke) as factory:
+                self.assertEqual(main(["benchmark", "gemma4:e2b", "qwen3.5:2b",
                                        "--prompt", str(prompt), "--output-dir", directory]), 0)
             first, second = (Path(directory) / name for name in ("baseline.json", "variant.json"))
             self.assertEqual(main(["compare", str(first), str(second)]), 0)

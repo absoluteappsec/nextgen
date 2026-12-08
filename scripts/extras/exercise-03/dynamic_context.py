@@ -3,8 +3,11 @@ import warnings
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"  # Fix for OpenMP issue on macOS
 warnings.filterwarnings("ignore", message=".*langchain-community.*")
 
-from langchain_aws import ChatBedrock
-from langchain_aws import BedrockEmbeddings
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from course_chat import create_chat_model
+from langchain_ollama import OllamaEmbeddings
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
@@ -22,15 +25,15 @@ load_dotenv()
 
 #llm = Ollama(model="deepseek-r1", temperature=0.2)
 
-llm = ChatBedrock(
-    model_id='us.anthropic.claude-haiku-4-5-20251001-v1:0',
-    model_kwargs={"temperature": 0.2},
+llm = create_chat_model(
+    format=None,
+    temperature=0.2,
 )
 
-embeddings = BedrockEmbeddings(model_id='amazon.titan-embed-text-v2:0')
+embeddings = OllamaEmbeddings(model="embeddinggemma")
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-faiss_db_path = os.path.join(SCRIPT_DIR, "..", "..", "..", "vector_databases", "vtm_session.faiss")
+faiss_db_path = os.path.join(SCRIPT_DIR, "..", "..", "..", "vector_databases", "vtm_session_ollama.faiss")
 db = FAISS.load_local(
     faiss_db_path, 
     embeddings,

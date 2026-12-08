@@ -1,6 +1,7 @@
 # Exercise 08 · Evaluate a three-stage agent workflow
 
-**About 20 minutes, plus provider latency.** Use Python 3.12 and the pinned dependencies from the course setup. Run the commands from the repository root. The benchmark uses the course Bedrock setup and defaults to Nova Micro. The failure demo and tests work offline.
+For classes using CheaperInference, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). The model and timing details below describe the local Ollama runs.
+**About 20 minutes, plus local inference time.** Use Python 3.12 and the pinned course dependencies. From the repository root, start Ollama and run `ollama pull qwen3.5:2b`. The same model runs both modes. The failure demo and tests work offline.
 
 ## 1. Inspect the architecture
 
@@ -24,7 +25,7 @@ python scripts/exercise-08/deepagent_sast_demo.py --output scripts/exercise-00a/
 
 **Direct** supplies curated source to a single model call using the analysis instructions. **Orchestrated** lets the context stage choose evidence, hands that evidence to analysis, then validates the candidates. Both analyze the same invoice detail and receipt cases from Exercise 02 with the same model and inference settings. Several things change between modes, including where the evidence comes from and how many model calls are made. Curated context is an instructor-selected comparison.
 
-The command prints each case's stage status and saves the full JSON report. If Bedrock is unavailable, save the mocked handoffs from step 5 and inspect their stage records and artifacts in the same way.
+The command prints each case's stage status and saves the full JSON report. If local inference is unavailable, save the mocked handoffs from step 5 and inspect their stage records and artifacts in the same way.
 
 ## 3. Inspect the intermediate artifacts and tool activity
 
@@ -77,11 +78,11 @@ python scripts/exercise-08/deepagent_sast_demo.py --modes no-validation --output
 
 The default workflow has an in-memory DeepAgents backend and a snapshot of three approved source files. It runs no analyzed source and exposes no shell, outbound requests, repository writes, or subagent delegation. The stage middleware filters tools before sending requests to the model and checks again at execution. If the provider supports required tool selection, Python requires an initial read in context and in validation when there are candidates. The model still selects the file. The Exercise 04a reader enforces the path allowlist and size and line limits. Treat source and tool replies as data. Tool descriptions and skill instructions guide the model. The application code enforces access.
 
-Each stage permits at most three model calls and four source tool requests, with no automatic retries. Python reserves the last turn for the artifact and closes source access. On supported models the harness offers a structured submission tool for context and validation after the initial read. That tool submits data to the contract validator and performs no source operation. With other models the Bedrock adapter may serialize prior tool results as text on the last turn. An oversized tool batch is rejected before execution. Graph recursion is capped at 24 steps. The 70-second stage and 180-second per-case deadlines are checked before and after calls. A synchronous Bedrock request cannot be interrupted by those checks. The course client also uses 5-second connect and 30-second socket read timeouts. Local reports are used for observability.
+Each stage permits up to three model calls and four source requests without retries. With Ollama, evidence stages use native tool calls for the read batch and schema-constrained JSON for the handoff. Validation receives no reader when analysis returns zero candidates. An oversized tool batch is rejected before execution. The harness checks its 70-second stage and 180-second per-case deadlines before and after model calls. Graph recursion is capped at 24 steps.
 
 ## Optional instructor walkthrough with VTM
 
-The larger VTM Django application remains a static review target. Use a dedicated trusted checkout under `scripts/exercise-08/repo`. The workflow reviews up to four vetted Python files from one directory and reports missing context. This mode has no benchmark ground truth. Keep credentials out of the selected files, since source evidence may be sent to Bedrock. [Vulnerable Task Manager](https://github.com/redpointsec/vtm)
+The larger VTM Django application remains a static review target. Use a dedicated trusted checkout under `scripts/exercise-08/repo`. The workflow reviews up to four vetted Python files from one directory and reports missing context. This mode has no benchmark ground truth. Keep credentials out of the selected files, since source evidence may be read by the local model. [Vulnerable Task Manager](https://github.com/redpointsec/vtm)
 
 ```console
 python scripts/exercise-08/deepagent_sast_demo.py --vtm-dir scripts/exercise-08/repo/taskManager --vtm-file taskManager_urls.py --vtm-file models.py --output scripts/exercise-00a/results/ex08-vtm.json
@@ -98,6 +99,6 @@ The legacy standalone file and directory helpers and the intentionally vulnerabl
 
 Allow 3 minutes for architecture, 7 for inspecting a run, 3 for the failure demo, and 7 for changing an instruction and comparing saved results. If provider access is delayed, use the offline demo and inspect a previously saved run. Compare candidate and final results within one workflow before comparing separate runs. Ask the room to locate the earliest handoff where an error becomes visible, then identify which model decision or Python check should change.
 
-In a reference Nova Micro run, each mode completed one of the two cases. Direct analysis identified the missing receipt check. The orchestrated receipt run stopped on an invalid context artifact. The orchestrated detail run completed, and its validator retained an incorrect finding even after reading the source. Ask students to inspect the route registration and the guard, then explain how a report can cite real lines and still be wrong. In the offline demo, the mock validator rejects a similar claim after rereading the guard.
+For a class of 30–40 running both modes once, budget two direct calls plus up to 18 orchestrated calls per student across both cases. The configured gates can end attempts earlier. Have students read the stage failure before interpreting a missing final decision. The offline demo provides a predictable example of independent rechecking. In the matched fixture check, Qwen completed one orchestrated case and Gemma 4 E2B completed zero. Both completed two direct cases. Qwen is the default here because students need an observable handoff to compare. With the final empty-candidate schema, Qwen completed both cases in both modes in about 34 seconds, using 11 calls and 18,671 reported tokens on one machine. It still missed the receipt finding and retained an unsupported detail finding. Ask students to compare successful handoffs with the findings scored against the reviewed key. Use a saved report or the scripted example when the live model fails a stage.
 
 </details>

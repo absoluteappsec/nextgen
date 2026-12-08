@@ -1,5 +1,6 @@
 # Exercise 04 · Measure retrieval before analysis
 
+For classes using CheaperInference, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). The model and timing details below describe the local Ollama runs. Retrieval embeddings still use local Ollama.
 **10–15 minutes, plus model response time.** Compare two ways to select context for a security review. Use Python 3.12 and the pinned course requirements. Run the commands from the repository root. Start the Ollama app or run `ollama serve` in a separate terminal, then pull the models.
 
 ```console

@@ -1,3 +1,4 @@
+from pathlib import Path
 import os
 import git
 import warnings
@@ -7,9 +8,10 @@ from langchain_community.document_loaders.parsers import LanguageParser
 # UNCOMMENT FOR OLLAMA
 #from langchain_community.embeddings import HuggingFaceEmbeddings
 #from langchain_community.llms import Ollama
-# For BedRock
-from langchain_aws import BedrockEmbeddings
-from langchain_aws import ChatBedrock
+from langchain_ollama import OllamaEmbeddings
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from course_chat import create_chat_model
 from langchain_community.vectorstores import FAISS
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.prompts import PromptTemplate
@@ -24,9 +26,9 @@ load_dotenv()
 repo_url = 'https://github.com/redpointsec/vtm.git'
 local_path = 'exercise-15/repo'
 
-embeddings = BedrockEmbeddings(model_id='amazon.titan-embed-text-v2:0')
+embeddings = OllamaEmbeddings(model="embeddinggemma")
 
-faiss_db_path = "../vector_databases/vtm_code.faiss"
+faiss_db_path = str(Path(__file__).resolve().parents[3] / "vector_databases/vtm_code_ollama.faiss")
 db = FAISS.load_local(
     faiss_db_path, 
     embeddings,
@@ -56,9 +58,9 @@ retriever = db.as_retriever(
 )
 
 #llm = Ollama(model="llama3", temperature=0.6)
-llm = ChatBedrock(
-    model_id='us.anthropic.claude-haiku-4-5-20251001-v1:0',
-    model_kwargs={"temperature": 0.6},
+llm = create_chat_model(
+    format=None,
+    temperature=0.6,
 )
 
 chain = (

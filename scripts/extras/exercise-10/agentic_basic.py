@@ -2,11 +2,13 @@ import warnings
 from pathlib import Path
 warnings.filterwarnings("ignore", message=".*langchain-community.*")
 from deepagents import create_deep_agent
-from langchain_aws import ChatBedrockConverse
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from course_chat import create_chat_model
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
 from langchain_community.vectorstores import FAISS
-from langchain_aws import BedrockEmbeddings
+from langchain_ollama import OllamaEmbeddings
 from typing import Optional, Type
 from langchain_core.callbacks.manager import CallbackManagerForToolRun
 from dotenv import load_dotenv
@@ -32,10 +34,10 @@ class CustomSearchTool(BaseTool):
         self, query: str, run_manager: Optional[CallbackManagerForToolRun] = None
     ) -> str:
         """Use the tool."""
-        faiss_db_path = Path(__file__).resolve().parents[3] / "vector_databases/vtm_code.faiss"
+        faiss_db_path = Path(__file__).resolve().parents[3] / "vector_databases/vtm_code_ollama.faiss"
         db = FAISS.load_local(
             str(faiss_db_path),
-            BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0"),
+            OllamaEmbeddings(model="embeddinggemma"),
             allow_dangerous_deserialization=True,
         )
         return db.similarity_search(query)
@@ -48,8 +50,8 @@ class CustomSearchTool(BaseTool):
 
 # Define tools and LLM
 tools = [CustomSearchTool()]
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+llm = create_chat_model(
+    format=None,
     temperature=0.6,
 )
 

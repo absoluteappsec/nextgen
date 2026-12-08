@@ -95,7 +95,7 @@ class ContextEvaluationTest(unittest.TestCase):
         for mode in ("snippet", "relevant", "mixed"):
             output = self.folder / f"{mode}.json"
             adapter = Mock(side_effect=[VALID, ModelResponse("malformed"), TimeoutError(), VALID])
-            with patch.object(context_eval, "ollama_invoker", return_value=adapter) as factory, redirect_stdout(io.StringIO()):
+            with patch.object(context_eval, "chat_invoker", return_value=adapter) as factory, redirect_stdout(io.StringIO()):
                 self.assertEqual(context_eval.main([mode, "--output", str(output)]), 0)
             report = json.loads(output.read_bytes())
             self.assertEqual(factory.call_args.args[0], "gemma4:e2b")
@@ -122,7 +122,7 @@ class ContextEvaluationTest(unittest.TestCase):
             chat.return_value.invoke.return_value = Mock(
                 text=VALID.text, usage_metadata=token_usage, response_metadata={"done_reason": "stop"},
             )
-            result = baseline_eval.evaluate_case(case, context_eval.ollama_invoker("gemma4:e2b", "Prompt"))
+            result = baseline_eval.evaluate_case(case, context_eval.chat_invoker("gemma4:e2b", "Prompt"))
         self.assertIsNotNone(result.prediction)
         self.assertEqual(result.token_usage, token_usage)
 

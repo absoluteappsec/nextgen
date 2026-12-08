@@ -20,7 +20,7 @@ def test_analysis_contract():
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(os.getenv("ABSAPPSEC_LIVE_TESTS") != "1", reason="Requires an explicit Bedrock opt-in")
+@pytest.mark.skipif(os.getenv("ABSAPPSEC_LIVE_TESTS") != "1", reason="Requires an explicit Ollama opt-in")
 def test_analyze_code_insecure():
     from langsmith import tracing_context
     from agentic_basic import analyze_code

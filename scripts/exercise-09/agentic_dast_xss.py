@@ -17,13 +17,12 @@ import httpx
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parent / "exercise-01a")]
 
-from course_evidence import DECISION_FORMAT, EVIDENCE_MAX_TOKENS, numbered, review
-from baseline_eval import bedrock_invoker
+from course_evidence import DECISION_FORMAT, Decision, artifact_lines, numbered, review
+from baseline_eval import DEFAULT_MODEL, chat_model_id, chat_provider, chat_invoker
 from evaluation import Sample
 from skill_files import load_skill
 
 LAB_PATH = "/lesson/reflection"
-DEFAULT_MODEL = "us.amazon.nova-2-lite-v1:0"
 MAX_BYTES = 4096
 HTTP_SECONDS = 3
 HYPOTHESIS = "The caller can control which JavaScript instructions the lesson fixture executes."
@@ -137,12 +136,22 @@ script reads and displays it as text. Use unresolved if that distinction is uncl
 An HTTP body shows source text. Only a live browser observation records execution.
 A simulated event illustrates correlation and is not runtime evidence.
 """
-    invoke = bedrock_invoker(model_id, skill.body + "\n" + interpretation + DECISION_FORMAT,
-                             max_tokens=EVIDENCE_MAX_TOKENS)
     artifact = "observations.json"
     evidence = json.dumps(report, indent=2)
     fixture_id = "fixture-source.py"
     fixture_source = "\n\n".join(getsource(function).strip() for function in (interaction_path, fixture_html))
+    artifacts = {artifact: evidence, fixture_id: fixture_source}
+    schema = Decision.model_json_schema()
+    reference = schema["$defs"]["SourceRef"]
+    schema["properties"]["evidence"]["items"] = {"anyOf": [
+        {**reference, "properties": {
+            "artifact": {"const": name},
+            **{key: {"type": "integer", "minimum": 1, "maximum": len(artifact_lines(text))}
+               for key in ("start_line", "end_line")},
+        }}
+        for name, text in artifacts.items()
+    ]}
+    invoke = chat_invoker(model_id, skill.body + "\n" + interpretation + DECISION_FORMAT, format=schema)
     sample = Sample(
         source_code=numbered(evidence),
         context=numbered(fixture_source),
@@ -153,15 +162,16 @@ A simulated event illustrates correlation and is not runtime evidence.
     )
     return {
         "model_id": model_id,
-        **review(invoke, sample, "xss-hypothesis", {artifact: evidence, fixture_id: fixture_source},
+        "provider": chat_provider(),
+        **review(invoke, sample, "xss-hypothesis", artifacts,
                  required_artifact=fixture_id),
     }
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", action="store_true", help="Ask Bedrock to review the captured evidence")
-    parser.add_argument("--model-id", default=DEFAULT_MODEL)
+    parser.add_argument("--model", action="store_true", help="Ask the configured model to review the captured evidence")
+    parser.add_argument("--model-id", default=chat_model_id(DEFAULT_MODEL))
     args = parser.parse_args(argv)
     observation = observe_http()
     result = {"hypothesis": HYPOTHESIS, "http": observation}

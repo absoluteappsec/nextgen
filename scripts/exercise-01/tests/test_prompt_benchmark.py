@@ -1,6 +1,5 @@
 import io
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -40,11 +39,7 @@ class PromptBenchmarkTest(unittest.TestCase):
         args += ["--model", baseline_eval.DEFAULT_MODEL]
         invoke = Mock(return_value=ModelResponse(NEGATIVE_JSON), side_effect=responses)
 
-        def build_invoker(model_id, prompt_text, aws_configuration):
-            aws_configuration.update(source_region="us-east-1", configured_profile="course-test")
-            return invoke
-
-        with patch.object(baseline_eval, "bedrock_invoker", side_effect=build_invoker), redirect_stdout(io.StringIO()):
+        with patch.object(baseline_eval, "chat_invoker", return_value=invoke), redirect_stdout(io.StringIO()):
             self.assertEqual(baseline_eval.main(args), 0)
         return output
 
@@ -62,25 +57,23 @@ class PromptBenchmarkTest(unittest.TestCase):
             model = Mock()
             model.client.meta.region_name = "us-east-1"
             model.invoke.return_value = AIMessage(content=NEGATIVE_JSON)
-            with patch.dict(os.environ, {"AWS_DEFAULT_PROFILE": "course-test"}), patch("dotenv.load_dotenv"), patch(
-                "langchain_aws.ChatBedrockConverse", return_value=model
+            with patch(
+                "langchain_ollama.ChatOllama", return_value=model
             ) as constructor, redirect_stdout(io.StringIO()):
                 self.assertEqual(baseline_eval.main(argv), 0)
             report = json.loads(output.read_bytes())
             reports.append(report)
             self.assertEqual(report["model_id"], baseline_eval.DEFAULT_MODEL)
             self.assertEqual(report["prompt"], prompt)
-            self.assertEqual(report["aws_configuration"], {
-                "source_region": "us-east-1", "configured_profile": "course-test",
-            })
+            self.assertEqual(report["provider"], "ollama")
             self.assertEqual(report["evaluation_configuration"], {
                 "version": EVALUATION_VERSION,
                 "prediction_schema": Prediction.model_json_schema(),
             })
             constructor.assert_called_once()
             config = constructor.call_args.kwargs
-            self.assertEqual(config["model_id"], baseline_eval.DEFAULT_MODEL)
-            self.assertEqual({key: config[key] for key in baseline_eval.INFERENCE}, baseline_eval.INFERENCE)
+            self.assertEqual(config["model"], baseline_eval.DEFAULT_MODEL)
+            self.assertEqual({key: config[key] for key in baseline_eval.OLLAMA_OPTIONS}, baseline_eval.OLLAMA_OPTIONS)
             self.assertEqual(len(model.invoke.call_args_list), 12)
             for case, call in zip(self.dataset.cases * 2, model.invoke.call_args_list, strict=True):
                 expected_input = f"Application assumptions:\n{case.sample.assumptions}\n\nSource code:\n{case.sample.source_code}"
@@ -91,7 +84,7 @@ class PromptBenchmarkTest(unittest.TestCase):
                 self.assertEqual([case["case_id"] for case in run["cases"]], [case.id for case in self.dataset.cases])
         for report in reports[1:]:
             for key in (
-                "dataset", "inference_configuration", "aws_configuration", "evaluation_configuration", "aggregate_metrics",
+                "dataset", "inference_configuration", "evaluation_configuration", "aggregate_metrics",
             ):
                 self.assertEqual(report[key], reports[0][key])
 
@@ -146,8 +139,6 @@ class PromptBenchmarkTest(unittest.TestCase):
         mismatches = [
             (("model_id",), "different-model", "model identifier"),
             (("inference_configuration", "temperature"), 0.5, "inference configuration"),
-            (("aws_configuration", "source_region"), "eu-west-2", "AWS source region"),
-            (("aws_configuration", "configured_profile"), "another-course", "configured AWS profile"),
             (("dataset", "sha256"), "a" * 64, "dataset version or hash"),
             (("evaluation_configuration", "version"), EVALUATION_VERSION + 1, "evaluation scoring version"),
             (("evaluation_configuration", "prediction_schema"), {"type": "array"}, "prediction schema"),
@@ -172,7 +163,6 @@ class PromptBenchmarkTest(unittest.TestCase):
         baseline = self.run_benchmark("baseline")
         data = json.loads(baseline.read_bytes())
         del data["evaluation_configuration"]
-        del data["aws_configuration"]
         baseline.write_text(json.dumps(data), encoding="utf-8")
         variant = self.run_benchmark("variant", TASK_PROMPT)
         for left, right, missing in (
@@ -182,7 +172,7 @@ class PromptBenchmarkTest(unittest.TestCase):
                 self.assertEqual(compare_results.main([str(left), str(right)]), 0)
             self.assertIn("Comparison is provisional", console.getvalue())
             self.assertIn(f"metadata in {missing}.", console.getvalue())
-            self.assertIn("AWS source region unverified.", console.getvalue())
+            self.assertNotIn("AWS source region unverified.", console.getvalue())
 
     def test_rejects_malformed_report_and_impossible_outcomes(self):
         baseline = self.run_benchmark("baseline")

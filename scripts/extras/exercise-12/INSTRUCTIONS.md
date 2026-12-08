@@ -4,6 +4,9 @@
 Instead of performing the App Overview and Risk Assessment activities manually, utilize AI to both gather and summarize this information based on limited available resources.
 
 ## Instructions
+
+From the repository root, start Ollama and pull `gemma4:e2b` and `embeddinggemma`. The README and repository are fetched from GitHub. Embedding and generation run on the local server.
+
 ### 1. Basic Example
 For this exercise, we will be running the included scripts to analyze the README provided by Juice Shop.
 
@@ -21,7 +24,7 @@ Start by opening the _exercise-12/readme\_ingestion.py_ script and looking at th
 Run the script to get a picture of what AI will tell us with the above prompt.
 
 ```sh
-python exercise-12/readme_ingestion.py
+python scripts/extras/exercise-12/readme_ingestion.py
 ```
 
 Note that the initial respond _may not_ reflect the details we want for our application overview and risk assessment. Change the question to ask for the information in the source code review template (either pull the list directly from the template use the larger question and output from the _prompt-advanced.txt_ file). 
@@ -47,7 +50,7 @@ for chunk in chain.stream(
 Run the script to get a picture of what AI will tell us with the above prompt.
 
 ```sh
-python exercise-12/profile_app.py
+python scripts/extras/exercise-12/profile_app.py
 ```
 
 As in the basic example, this prompt is lacking structure. Utilize the examples from the secure code review template or the _prompt-advanced.txt_ file to improve the prompt. Run the script to refine the output.

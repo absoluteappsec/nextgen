@@ -1,6 +1,6 @@
-"""Run the introductory AppSec baseline against Amazon Bedrock.
+"""Run the introductory AppSec baseline against the configured chat provider.
 
-Follow main() to see how a dataset becomes a report. The Bedrock function
+Follow main() to see how a dataset becomes a report. The chat adapter
 gets a response, and evaluation.py validates it and calculates the score.
 """
 
@@ -9,6 +9,7 @@ import errno
 import hashlib
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -27,10 +28,13 @@ from evaluation import (
 )
 
 EXERCISE_DIR = Path(__file__).resolve().parent
-# Reuse Exercise 22's low-cost profile and cap output for these short answers.
 DEFAULT_MODEL = "gemma4:e2b"
-INFERENCE = {"temperature": 0.0}
-CLIENT_CONFIG = {"connect_timeout": 5, "read_timeout": 30, "retries": {"total_max_attempts": 1}}
+sys.path.insert(0, str(EXERCISE_DIR.parent))
+
+from course_chat import (
+    OLLAMA_OPTIONS, chat_completion_reason, chat_model_id, chat_options, chat_provider,
+    create_chat_model, supports_chat_format, with_chat_format,
+)
 
 
 def build_messages(prompt: str, sample: Sample) -> list[tuple[str, str]]:
@@ -46,48 +50,15 @@ def build_messages(prompt: str, sample: Sample) -> list[tuple[str, str]]:
     ]
 
 
-def prepare_bedrock_environment(aws_configuration):
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    if aws_configuration is not None:
-        # Mirror Botocore's environment profile precedence without resolving credentials.
-        aws_configuration["configured_profile"] = os.getenv("AWS_DEFAULT_PROFILE", os.getenv("AWS_PROFILE"))
-
-
-def create_bedrock_model(model_id, aws_configuration):
-    from botocore.config import Config
-    from langchain_aws import ChatBedrockConverse
-
-    model = ChatBedrockConverse(model_id=model_id, config=Config(**CLIENT_CONFIG), **INFERENCE)
-    if aws_configuration is not None:
-        aws_configuration["source_region"] = model.client.meta.region_name
-    return model
-
-
-def bedrock_invoker(
-    model_id: str, prompt: str, aws_configuration: dict[str, str | None] | None = None,
-    *, max_tokens: int | None = None,
-) -> InvokeModel:
-    """Build the function the evaluator calls once per sample."""
-    prepare_bedrock_environment(aws_configuration)
-    model = None
+def chat_invoker(model_id: str, prompt: str, **options) -> InvokeModel:
+    model = create_chat_model(model_id, **options)
 
     def invoke(sample: Sample) -> ModelResponse:
-        nonlocal model
-        # Create the client on demand so setup errors appear as case failures.
-        # Reuse the client for later calls. Each call still sends its own two messages.
-        if model is None:
-            model = create_bedrock_model(model_id, aws_configuration)
-            if max_tokens is not None:
-                model = model.model_copy(update={"max_tokens": max_tokens})
         reply = model.invoke(build_messages(prompt, sample))
-        if reply is None:
-            return ModelResponse(text=None)
         return ModelResponse(
             text=reply.text,
             token_usage=reply.usage_metadata,
-            stop_reason=reply.response_metadata.get("stopReason"),
+            stop_reason=chat_completion_reason(reply),
         )
 
     return invoke
@@ -151,7 +122,7 @@ def main(
 ) -> int:
     """Load the inputs, run the cases in dataset order, and save the results."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=default_prompt is None)
-    parser.add_argument("--model", default=default_model or DEFAULT_MODEL, help="Model ID")
+    parser.add_argument("--model", default=chat_model_id(default_model or DEFAULT_MODEL), help="Model ID")
     parser.add_argument("--prompt", type=Path, default=default_prompt or EXERCISE_DIR / "prompts" / "baseline.txt")
     parser.add_argument("--runs", type=int, default=1, help="Number of passes through the dataset")
     parser.add_argument("--output", type=Path, help="New JSON result file")
@@ -161,7 +132,6 @@ def main(
 
     timestamp = datetime.now(timezone.utc)
     output = args.output or EXERCISE_DIR / "results" / timestamp.strftime("baseline-%Y%m%dT%H%M%S-%fZ.json")
-    aws_configuration: dict[str, str | None] = {"source_region": None, "configured_profile": None}
     try:
         if benchmark is None:
             dataset_bytes = (EXERCISE_DIR / "dataset.json").read_bytes()
@@ -175,8 +145,8 @@ def main(
         if output.exists():
             raise FileExistsError(f"Output file already exists: {output}")
         output.parent.mkdir(parents=True, exist_ok=True)
-        invoker_factory = bedrock_invoker if make_invoker is None else make_invoker
-        invoke = invoker_factory(args.model, prompt, aws_configuration=aws_configuration)
+        invoker_factory = chat_invoker if make_invoker is None else make_invoker
+        invoke = invoker_factory(args.model, prompt)
     except (OSError, ValueError, ImportError) as exc:
         parser.error(str(exc))
 
@@ -234,15 +204,15 @@ def main(
 
     # Save the prompt and a fingerprint of the dataset so later runs can be compared.
     report = {
+        "provider": chat_provider(),
         **(report_metadata or {}),
         "report_version": 1,
         "timestamp": timestamp.isoformat(),
         "model_id": args.model,
         "inference_configuration": (
             inference_configuration if inference_configuration is not None
-            else {**INFERENCE, "client": CLIENT_CONFIG, "output_mode": "prompted_json"}
+            else chat_options()
         ),
-        "aws_configuration": aws_configuration,
         "evaluation_configuration": {
             "version": EVALUATION_VERSION,
             "prediction_schema": Prediction.model_json_schema(),

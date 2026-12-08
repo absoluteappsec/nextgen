@@ -2,7 +2,6 @@ import ast
 import errno
 import io
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -10,16 +9,14 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import boto3
-from botocore import UNSIGNED
-from botocore.config import Config
-from botocore.stub import Stubber
-from langchain_aws import ChatBedrockConverse
+import httpx
+from langchain_openai import ChatOpenAI
 from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import baseline_eval
+import course_chat
 from evaluation import (
     Dataset,
     ModelResponse,
@@ -219,51 +216,52 @@ class BaselineTest(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     Dataset.model_validate(dataset)
 
-    def test_pinned_converse_adapter_with_stubbed_aws_runtime(self):
+    def test_ollama_adapter_normalizes_completion_and_records_usage(self):
         prompt = "Return a JSON classification."
-        aws_configuration = {}
-        expected_params = {
-            "modelId": baseline_eval.DEFAULT_MODEL,
-            "inferenceConfig": {"temperature": 0.0, "maxTokens": 256},
-            "system": [{"text": prompt}],
-            "messages": [{"role": "user", "content": [{"text": (
-                f"Application assumptions:\n{self.positive.sample.assumptions}\n\n"
-                f"Source code:\n{self.positive.sample.source_code}"
-            )}]}],
-        }
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
-            "AWS_CONFIG_FILE": str(Path(folder) / "aws-config"),
-            "AWS_SHARED_CREDENTIALS_FILE": str(Path(folder) / "aws-credentials"),
-            "AWS_EC2_METADATA_DISABLED": "true",
-        }, clear=True):
-            client = boto3.Session().client(
-                "bedrock-runtime", region_name="us-east-1", config=Config(signature_version=UNSIGNED)
-            )
-            with Stubber(client) as stub:
-                stub.add_response("converse", {
-                    "output": {"message": {"role": "assistant", "content": [{"text": response(True).text}]}},
-                    "stopReason": "end_turn",
-                    "usage": {"inputTokens": 20, "outputTokens": 15, "totalTokens": 35},
-                    "metrics": {"latencyMs": 1},
-                }, expected_params)
-                with patch("dotenv.load_dotenv") as dotenv_override, patch(
-                    "langchain_aws.ChatBedrockConverse",
-                    side_effect=lambda **kwargs: ChatBedrockConverse(
-                        client=client, bedrock_client=Mock(), **kwargs
-                    ),
-                ):
-                    result = evaluate_case(
-                        self.positive,
-                        baseline_eval.bedrock_invoker(baseline_eval.DEFAULT_MODEL, prompt, aws_configuration),
-                    )
-                dotenv_override.assert_called_once_with()
-                stub.assert_no_pending_responses()
-
+        model = Mock()
+        model.invoke.return_value = Mock(
+            text=response(True).text, response_metadata={"done_reason": "stop"},
+            usage_metadata={"input_tokens": 20, "output_tokens": 15, "total_tokens": 35},
+        )
+        with patch("langchain_ollama.ChatOllama", return_value=model) as constructor:
+            result = evaluate_case(self.positive, baseline_eval.chat_invoker(baseline_eval.DEFAULT_MODEL, prompt))
+        constructor.assert_called_once_with(model=baseline_eval.DEFAULT_MODEL, **baseline_eval.OLLAMA_OPTIONS)
+        model.invoke.assert_called_once_with(baseline_eval.build_messages(prompt, self.positive.sample))
         self.assertEqual(result.outcome, "TP")
-        self.assertEqual(aws_configuration, {"source_region": "us-east-1", "configured_profile": None})
-        self.assertEqual(result.token_usage["input_tokens"], 20)
-        self.assertEqual(result.token_usage["output_tokens"], 15)
+        self.assertEqual(result.stop_reason, "end_turn")
         self.assertEqual(result.token_usage["total_tokens"], 35)
+
+    def test_hosted_adapter_reads_course_settings_and_uses_chat_completions(self):
+        requests = []
+
+        def complete(request):
+            requests.append(request)
+            return httpx.Response(200, json={
+                "id": "fixture", "object": "chat.completion", "created": 0, "model": "glm-5.3-flash",
+                "choices": [{"index": 0, "finish_reason": "stop",
+                             "message": {"role": "assistant", "content": response(True).text}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 15, "total_tokens": 35},
+            })
+
+        settings = {
+            "OPENAI_API_KEY": "fixture-key",
+            "OPENAI_BASE_URL": "https://api.cheaperinference.com/v1",
+        }
+        with httpx.Client(transport=httpx.MockTransport(complete)) as client, patch.object(
+            course_chat, "course_settings", return_value=settings,
+        ), patch("langchain_openai.ChatOpenAI", side_effect=lambda **options: ChatOpenAI(http_client=client, **options)):
+            model_id = course_chat.chat_model_id(baseline_eval.DEFAULT_MODEL)
+            result = evaluate_case(self.positive, baseline_eval.chat_invoker(model_id, "Return JSON."))
+
+        request, = requests
+        self.assertEqual(str(request.url), "https://api.cheaperinference.com/v1/chat/completions")
+        self.assertEqual(request.headers["authorization"], "Bearer fixture-key")
+        body = json.loads(request.content)
+        self.assertEqual(body["model"], "glm-5.3-flash")
+        self.assertEqual(body["response_format"], {"type": "json_object"})
+        self.assertEqual(result.outcome, "TP")
+        self.assertEqual(result.token_usage["total_tokens"], 35)
+
 
     def test_cli_saves_repeated_runs(self):
         with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as console:
@@ -271,7 +269,7 @@ class BaselineTest(unittest.TestCase):
             prompt_file.write_text("Custom prompt", encoding="utf-8")
             output = Path(folder) / "reports" / "result.json"
             model = Mock(return_value=response(False))
-            with patch.object(baseline_eval, "bedrock_invoker", return_value=model) as adapter:
+            with patch.object(baseline_eval, "chat_invoker", return_value=model) as adapter:
                 result = baseline_eval.main([
                     "--output", str(output), "--runs", "2",
                     "--model", "example-model", "--prompt", str(prompt_file),
@@ -280,7 +278,6 @@ class BaselineTest(unittest.TestCase):
         self.assertEqual(result, 0)
         adapter.assert_called_once_with(
             "example-model", "Custom prompt",
-            aws_configuration={"source_region": None, "configured_profile": None},
         )
         self.assertEqual(model.call_count, 12)
         self.assertEqual(report["prompt"], "Custom prompt")
@@ -297,7 +294,7 @@ class BaselineTest(unittest.TestCase):
             (exercise_dir / "dataset.json").write_bytes(DATASET.read_bytes())
             model = Mock(side_effect=TimeoutError)
             with patch.object(baseline_eval, "EXERCISE_DIR", exercise_dir), patch.object(
-                baseline_eval, "bedrock_invoker", return_value=model
+                baseline_eval, "chat_invoker", return_value=model
             ) as adapter:
                 (exercise_dir / "prompts").mkdir()
                 (exercise_dir / "prompts" / "baseline.txt").write_text("Default prompt", encoding="utf-8")
@@ -307,7 +304,6 @@ class BaselineTest(unittest.TestCase):
         self.assertEqual(result, 1)
         adapter.assert_called_once_with(
             baseline_eval.DEFAULT_MODEL, "Default prompt",
-            aws_configuration={"source_region": None, "configured_profile": None},
         )
         self.assertEqual(model.call_count, 6)
         self.assertEqual(report["aggregate_metrics"]["execution_failures"], 6)

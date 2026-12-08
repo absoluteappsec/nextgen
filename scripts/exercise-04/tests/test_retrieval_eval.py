@@ -90,7 +90,7 @@ class RetrievalEvaluationTest(unittest.TestCase):
     def test_lexical_preview_makes_no_embedding_or_model_calls(self):
         output = self.folder / "preview"
         with patch.object(retrieval, "semantic_search") as semantic, patch.object(
-            retrieval, "ollama_invoker"
+            retrieval, "chat_invoker"
         ) as model, redirect_stdout(io.StringIO()):
             self.assertEqual(retrieval.main(["--lexical-only", "--output-dir", str(output)]), 0)
         semantic.assert_not_called()
@@ -127,7 +127,7 @@ class RetrievalEvaluationTest(unittest.TestCase):
         create_search = retrieval.semantic_search
         with patch.object(
             retrieval, "semantic_search", side_effect=lambda artifacts: create_search(artifacts, embeddings)
-        ), patch.object(retrieval, "ollama_invoker", return_value=adapter), redirect_stdout(io.StringIO()):
+        ), patch.object(retrieval, "chat_invoker", return_value=adapter), redirect_stdout(io.StringIO()):
             self.assertEqual(retrieval.main(["--output-dir", str(output)]), 0)
 
         runs = [
@@ -155,7 +155,7 @@ class RetrievalEvaluationTest(unittest.TestCase):
         output = self.folder / "index-failed"
         adapter = Mock(return_value=VALID)
         with patch.object(retrieval, "semantic_search", side_effect=TimeoutError()), patch.object(
-            retrieval, "ollama_invoker", return_value=adapter
+            retrieval, "chat_invoker", return_value=adapter
         ), redirect_stdout(io.StringIO()):
             self.assertEqual(retrieval.main(["--output-dir", str(output)]), 1)
         self.assertEqual(adapter.call_count, len(self.questions))

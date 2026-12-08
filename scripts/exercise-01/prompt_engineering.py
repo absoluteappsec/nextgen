@@ -16,15 +16,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# For BedRock
-from langchain_aws import ChatBedrock
-from langchain_aws import BedrockEmbeddings
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from course_chat import create_chat_model
+from langchain_ollama import OllamaEmbeddings
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-faiss_db_path = os.path.join(SCRIPT_DIR, "..", "..", "vector_databases", "juice_shop.faiss")
+faiss_db_path = os.path.join(SCRIPT_DIR, "..", "..", "vector_databases", "juice_shop_ollama.faiss")
 db = FAISS.load_local(
     faiss_db_path,
-    BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0"),
+    OllamaEmbeddings(model="embeddinggemma"),
     allow_dangerous_deserialization=True,
 )
 
@@ -47,9 +49,9 @@ prompt = ChatPromptTemplate.from_messages(
     ]
 )
 
-llm = ChatBedrock(
-    model_id="qwen.qwen3-coder-30b-a3b-v1:0",
-    model_kwargs={"temperature": 0.6},
+llm = create_chat_model(
+    format=None,
+    temperature=0.6,
 )
 
 chain = (

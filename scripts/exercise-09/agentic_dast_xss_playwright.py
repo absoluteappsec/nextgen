@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from agentic_dast_xss import DEFAULT_MODEL, HERE, HYPOTHESIS, fixture_html, interpret, observe_http
+from agentic_dast_xss import DEFAULT_MODEL, chat_model_id, HERE, HYPOTHESIS, fixture_html, interpret, observe_http
 
 BROWSER_MS = 5000
 
@@ -71,8 +71,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Observe the local fixture with existing Chromium")
     parser.add_argument("--headed", action="store_true", help="Show the browser window in live mode")
-    parser.add_argument("--model", action="store_true", help="Ask Bedrock to review the evidence")
-    parser.add_argument("--model-id", default=DEFAULT_MODEL)
+    parser.add_argument("--model", action="store_true", help="Ask the configured model to review the evidence")
+    parser.add_argument("--model-id", default=chat_model_id(DEFAULT_MODEL))
     args = parser.parse_args(argv)
     if args.headed and not args.live:
         parser.error("--headed requires --live")

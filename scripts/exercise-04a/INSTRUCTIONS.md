@@ -1,5 +1,6 @@
 # Exercise 04a · Call a constrained tool
 
+For classes using CheaperInference, follow the [hosted setup](../../README.md#cheaperinference-classroom-setup). The model and timing details below describe the local Ollama runs.
 **15–20 minutes, plus model response time.** Exercise 04 selected context before sending a prompt. Here the model can ask for more evidence during a review. You will inspect the tool contract, evaluate the model's choices, and call the same tool over MCP.
 
 Use Python 3.12 and install the pinned `requirements.txt`. Run the commands from the repository root. The local tool, MCP demo, and tests work offline. For the three model evaluations, start the Ollama app or run `ollama serve` in a separate terminal and pull `gemma4:e2b`.

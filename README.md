@@ -1,14 +1,46 @@
 ## Requirements
 * Python 3.12
 * Ollama
-* Gemma3 and EmbeddingGemma in Ollama/local tasks
+* Local Ollama models `gemma4:e2b` for generation and `embeddinggemma` for retrieval
 
 ```
-ollama pull gemma3
+ollama pull gemma4:e2b
 ollama pull embeddinggemma
 ```
 
-* AWS/Bedrock Access (will be provided for in-person course)
+Start the Ollama app or run `ollama serve` for local generation or retrieval. The course also supports hosted chat generation through CheaperInference.
+
+## CheaperInference classroom setup
+
+In the repository root, copy `.env.example` to `.env` and fill in the issued student key. The file is ignored by Git.
+
+```dotenv
+OPENAI_BASE_URL=https://api.cheaperinference.com/v1
+OPENAI_API_KEY=ci_live_replace_me
+```
+
+Install the updated requirements, then run the baseline as a six-request check.
+
+```sh
+python -m pip install -r requirements.txt
+python scripts/exercise-00a/baseline_eval.py
+```
+
+With `OPENAI_BASE_URL` set, chat generation uses that endpoint and defaults to `glm-5.3-flash`. Use the exercise's model option to select another model allowed by the key. For Exercise 22 the default hosted pair is `glm-5.3-flash` and `gpt-oss-120b`. Keep the same provider and model for comparisons that vary only prompts, context, or tools. Commands that embed or query a FAISS index still use local `embeddinggemma`. Remove `OPENAI_BASE_URL` from the shell and `.env` to use the documented local Ollama defaults.
+
+**Instructor key provisioning.** Create a temporary key with **Change account settings** access in the CheaperInference dashboard. From the course environment, run the command below and enter the management key at the hidden prompt. Keep the admin key separate from the students’ `.env` files. Each student key is inference-only and allows `glm-5.3-flash`, `gpt-oss-120b`, and `gpt-5.6-luna`. If the provider’s create tool cannot set the allowlist, the script stops before creating any keys. The script writes a separate, private student setup file per key under `.course-student-keys/` and prints the saved filenames. Distribute each file privately to the assigned student, who saves its contents as their own `.env`. Revoke the temporary management key when finished. If a batch stops partway, check the saved files and dashboard before trying again. [CheaperInference API keys](https://api.cheaperinference.com/dashboard/keys)
+
+```sh
+python scripts/provision_student_keys.py --count 30
+```
+
+If the create tool cannot set a model allowlist, use the two-step command:
+
+```sh
+python scripts/provision_student_keys.py --count 30 --set-allowlist-in-dashboard
+```
+
+This creates inference-only keys and writes `student-NN.pending.env` files. Use the printed dashboard key names to set **Allowed models** to `glm-5.3-flash`, `gpt-oss-120b`, and `gpt-5.6-luna` on every key. Share a pending file only after saving its key's restriction. Students save the contents as their repository `.env`.
 
 ## Setup & Check Install
 Built targeting Python 3.12. Use other python versions at your own risk.
@@ -37,15 +69,7 @@ If you see an error about OpenMP runtime, set the following:
 export KMP_DUPLICATE_LIB_OK=TRUE
 ```
 
-## Alternative LLM Options
-
-* Ollama
-* Gemma3 and EmbeddingGemma in Ollama/local tasks
-
-```
-ollama pull gemma3
-ollama pull embeddinggemma
-```
+For optional VTM retrieval demos, run `python loaders/rebuild_vtm_ollama.py` once to build local indexes from the bundled course documents.
 
 ## Applied AppSec exercises
 

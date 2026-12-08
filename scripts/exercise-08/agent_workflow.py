@@ -11,6 +11,7 @@ from deepagents.middleware.filesystem import FilesystemMiddleware
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ExtendedModelResponse
 from langchain.agents.structured_output import StructuredOutputError, ToolStrategy
+from course_chat import chat_completion_reason, supports_chat_format, with_chat_format
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.errors import GraphRecursionError
@@ -28,6 +29,16 @@ TOOL_LIMIT = 4
 STAGE_SECONDS = 70
 WORKFLOW_SECONDS = 180
 RECURSION_LIMIT = 24
+
+
+def completion_reason(message):
+    metadata = message.response_metadata
+    if "stopReason" in metadata:
+        return metadata["stopReason"]
+    reason = chat_completion_reason(message)
+    if reason in {"end_turn", "tool_calls"}:
+        return "tool_use" if message.tool_calls else "end_turn"
+    return reason
 
 
 def timestamp():
@@ -62,6 +73,7 @@ class StagePolicy(AgentMiddleware):
         self.deadline = deadline
         self.require_first_read = require_first_read
         self.output_strategy = None
+        self.output_schema = None
 
     def check_time(self):
         if perf_counter() >= self.deadline:
@@ -89,14 +101,31 @@ class StagePolicy(AgentMiddleware):
         self.record["first_read_required"] |= bool(force_read)
         choice = "any" if force_read else None
         system = request.system_message
+        model = request.model
+        if supports_chat_format(model) and self.require_first_read:
+            if self.record["model_invocations"] == 0 and tools and system is not None:
+                before_output = system.text.split("If a structured response tool is offered", 1)[0]
+                assignment = {
+                    "context": "Read the route registration and any relevant policy.",
+                    "validation": "Read the artifact named by the candidate location and any relevant policy.",
+                }.get(self.record["stage"], "Read the registered evidence for the assignment.")
+                system = SystemMessage(content=(
+                    f"{before_output}\nYour next response must be a native {TOOL_NAME} call. "
+                    f"{assignment} {tools[0].description} "
+                    "Copy the exact artifact IDs, and request all needed files in one batch."
+                ))
+            elif self.record["tool_requests"]:
+                tools = []
         if self.can_read and not tools and system is not None:
             system = SystemMessage(content=system.text + "\n\nThe evidence window is closed. "
                                    "Return the final JSON object now using only gathered evidence.")
         # The first forced tool call is for evidence. Later turns may submit the
         # data contract using the pinned harness's structured response binding.
         response_format = self.output_strategy if not force_read else None
+        if supports_chat_format(model) and not tools and response_format is None:
+            model = with_chat_format(model, self.output_schema)
         result = self.invoke_model(lambda: handler(request.override(
-            tools=tools, tool_choice=choice, system_message=system, response_format=response_format,
+            model=with_chat_format(model, None) if tools and supports_chat_format(model) else model, tools=tools, tool_choice=choice, system_message=system, response_format=response_format,
         )))
         response = result.model_response if isinstance(result, ExtendedModelResponse) else result
         messages = [response] if isinstance(response, AIMessage) else response.result
@@ -104,7 +133,7 @@ class StagePolicy(AgentMiddleware):
             if isinstance(message, AIMessage):
                 if response_format is not None and getattr(response, "structured_response", None) is not None:
                     if (len(message.tool_calls) != 1 or message.invalid_tool_calls
-                        or message.response_metadata.get("stopReason") not in (None, "tool_use")):
+                        or completion_reason(message) not in (None, "tool_use")):
                         raise StageFailure("invalid_tool_turn")
                     continue
                 self.check_tool_turn(message, tools_offered=bool(tools))
@@ -119,7 +148,7 @@ class StagePolicy(AgentMiddleware):
             self.record["over_budget_requests"] += len(proposed)
             raise StageFailure("tool_limit")
         ids = [call.get("id") for call in proposed]
-        reason = message.response_metadata.get("stopReason")
+        reason = completion_reason(message)
         if message.invalid_tool_calls or reason not in (None, "tool_use") or not all(ids) or len(set(ids)) != len(ids):
             category = "invalid_tool_turn"
         elif not tools_offered or any(call.get("name") != TOOL_NAME for call in proposed):
@@ -195,6 +224,10 @@ def stage_prompt(stage, instructions, skill):
 
 
 def run_agent_stage(stage, prompt, payload, model, store, policy):
+    policy.output_schema = CONTRACTS[stage].model_json_schema()
+    if stage == "validation" and not policy.can_read:
+        policy.output_schema["properties"]["decisions"]["maxItems"] = 0
+        prompt += "\nThere are no candidates to validate. Return a complete artifact with an empty decisions list."
     backend = StateBackend()
     tools = [create_source_tool(store)] if policy.can_read else []
     if tools:
@@ -204,7 +237,9 @@ def run_agent_stage(stage, prompt, payload, model, store, policy):
             if result.status == "ok":
                 limits.append(f"{entry.id}: lines 1–{result.total_lines}")
         catalog = "; ".join(limits)
-        if all(store.read({"artifact": entry.id}).status == "ok" for entry in store.catalog()):
+        if supports_chat_format(model):
+            tools[0].description += f"\nValid ranges: {catalog}. Omit line bounds for the bundled fixtures."
+        elif all(store.read({"artifact": entry.id}).status == "ok" for entry in store.catalog()):
             tools[0].args_schema = WholeFileInput
             tools[0].description = f"Read the whole source file. Supply only the artifact ID. Available files: {catalog}."
         else:
@@ -231,6 +266,8 @@ def run_agent_stage(stage, prompt, payload, model, store, policy):
 
 def run_direct_stage(prompt, payload, model, policy):
     messages = [("system", prompt), ("human", json.dumps(payload, ensure_ascii=False))]
+    if supports_chat_format(model):
+        model = with_chat_format(model, CONTRACTS["analysis"].model_json_schema())
     return policy.invoke_model(lambda: model.invoke(messages))
 
 
@@ -255,7 +292,7 @@ def observed_reads(record):
 def parse_output(stage, message):
     if (
         not isinstance(message, AIMessage) or message.tool_calls or message.invalid_tool_calls
-        or message.response_metadata.get("stopReason") not in (None, "end_turn", "stop_sequence")
+        or completion_reason(message) not in (None, "end_turn", "stop_sequence")
     ):
         raise StageFailure("incomplete_stage")
     text = message.text.strip()
@@ -340,11 +377,11 @@ def execute_stage(stage, state):
     }
     state["stages"].append(record)
     direct = state["mode"] == "direct"
+    needs_source = stage == "context" or (
+        stage == "validation" and bool(state["artifacts"]["analysis"].candidates)
+    )
     policy = StagePolicy(
-        record, stage != "analysis", min(started + STAGE_SECONDS, state["deadline"]),
-        require_first_read=(stage == "context" or (
-            stage == "validation" and bool(state["artifacts"]["analysis"].candidates)
-        )),
+        record, needs_source, min(started + STAGE_SECONDS, state["deadline"]), require_first_read=needs_source,
     )
     try:
         policy.check_time()

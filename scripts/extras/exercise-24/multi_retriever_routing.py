@@ -17,7 +17,11 @@ import warnings
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 warnings.filterwarnings("ignore", message=".*langchain-community.*")
 
-from langchain_aws import ChatBedrockConverse, BedrockEmbeddings
+from langchain_ollama import OllamaEmbeddings
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from course_chat import create_chat_model
 from langchain_community.vectorstores import FAISS
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
@@ -38,12 +42,12 @@ VECTOR_DB_DIR = os.path.join(SCRIPT_DIR, "..", "..", "..", "vector_databases")
 # ------------------------------------------------------------------------------
 # LLM & Embeddings
 # ------------------------------------------------------------------------------
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+llm = create_chat_model(
+    format=None,
     temperature=0.2,
 )
 
-embeddings = BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0")
+embeddings = OllamaEmbeddings(model="embeddinggemma")
 
 # ------------------------------------------------------------------------------
 # Load the two FAISS vector stores
@@ -51,7 +55,7 @@ embeddings = BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0")
 print("Loading vector stores...")
 
 policy_db = FAISS.load_local(
-    os.path.join(VECTOR_DB_DIR, "acmeco_sec_guide.faiss"),
+    os.path.join(VECTOR_DB_DIR, "acmeco_sec_guide_ollama.faiss"),
     embeddings,
     allow_dangerous_deserialization=True,
 )
@@ -61,7 +65,7 @@ policy_retriever = policy_db.as_retriever(
 )
 
 code_db = FAISS.load_local(
-    os.path.join(VECTOR_DB_DIR, "vtm_code.faiss"),
+    os.path.join(VECTOR_DB_DIR, "vtm_code_ollama.faiss"),
     embeddings,
     allow_dangerous_deserialization=True,
 )
