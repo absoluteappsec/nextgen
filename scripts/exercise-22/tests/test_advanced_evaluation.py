@@ -185,19 +185,35 @@ class AdvancedEvaluationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
             prompt = Path(directory) / "prompt.txt"
             prompt.write_text("Fixture prompt with the shared JSON contract.", encoding="utf-8")
-            with patch("run_eval.chat_invoker", return_value=invoke) as factory:
-                self.assertEqual(main(["benchmark", "gemma4:e2b", "qwen3.5:2b",
-                                       "--prompt", str(prompt), "--output-dir", directory]), 0)
+            settings = {"OPENAI_BASE_URL": "https://api.cheaperinference.com/v1"}
+            with (patch("course_chat.course_settings", return_value=settings),
+                  patch("run_eval.chat_invoker", return_value=invoke) as factory):
+                self.assertEqual(main(["benchmark", "--prompt", str(prompt), "--output-dir", directory]), 0)
             first, second = (Path(directory) / name for name in ("baseline.json", "variant.json"))
             self.assertEqual(main(["compare", str(first), str(second)]), 0)
             self.assertEqual(factory.call_count, 2)
             before, after = (json.loads(path.read_text()) for path in (first, second))
-            self.assertNotEqual(before["model_id"], after["model_id"])
+            self.assertEqual((before["model_id"], after["model_id"]), ("deepseek-v4.1-flash-1017", "gpt-oss-120b"))
+            self.assertTrue(all(call.kwargs["default_timeout"] == 120 for call in factory.call_args_list))
+            self.assertEqual(before["inference_configuration"]["timeout_seconds"], 120)
             self.assertEqual(before["inference_configuration"], after["inference_configuration"])
             self.assertEqual(before["prompt"], prompt.read_text())
             self.assertEqual(after["prompt"], before["prompt"])
             self.assertEqual(before["dataset"], after["dataset"])
             self.assertEqual(before["aggregate_metrics"]["true_positives"], 1)
+
+    def test_hosted_calibration_uses_deepseek_with_timeout_override(self):
+        settings = {"OPENAI_BASE_URL": "https://api.cheaperinference.com/v1", "OPENAI_TIMEOUT_SECONDS": "150"}
+        response = ModelResponse('{"status":"unresolved","scores":null,"justification":"Need source."}')
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            output = Path(directory) / "judge.json"
+            with (patch("course_chat.course_settings", return_value=settings),
+                  patch("run_eval.chat_invoker", return_value=Mock(return_value=response)) as factory):
+                self.assertEqual(main(["calibrate", "--live", "--output", str(output)]), 0)
+            result = json.loads(output.read_text())
+        self.assertEqual(factory.call_args.args[0], "deepseek-v4.1-flash-1017")
+        self.assertEqual(factory.call_args.kwargs["default_timeout"], 120)
+        self.assertEqual(result["evaluator"]["inference"]["timeout_seconds"], 150)
 
     def test_calibration_disagreement_and_repeatability(self):
         result = calibration_demo(Namespace(pairwise=False, live=False, runs=2, judge_model="unused"))

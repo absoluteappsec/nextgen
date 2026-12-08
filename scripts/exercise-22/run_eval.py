@@ -16,6 +16,9 @@ from evaluation import ModelResponse, rate
 from experiments import BASELINE_PROMPT, Gates, compare_reports, load_report, report_quality, scripted_reports
 from llm_judge_eval import DEFAULT_JUDGE, PAIRWISE, RUBRIC, RUBRIC_VERSION, Judgment, LLMJudge, Preference, unwrap_response
 
+HOSTED_DEFAULT_MODEL = "deepseek-v4.1-flash-1017"
+HOSTED_TIMEOUT_SECONDS = 120
+
 # These are intentionally imperfect scripted judge outputs, independent of the answer key.
 SCRIPTED_REVIEWS = {
     "concise": ((2, 2, 2, 2),
@@ -63,11 +66,14 @@ def scripted_pairwise(_):
 def judge_metadata(model_id, prompt, live):
     return {"source": chat_provider() if live else "scripted demonstration", "model_id": model_id if live else None,
             "rubric_version": RUBRIC_VERSION, "prompt_sha256": sha256(prompt.encode()).hexdigest(),
-            "inference": {**chat_options(), "format": "json_schema"} if live else None}
+            "inference": {**chat_options(default_timeout=HOSTED_TIMEOUT_SECONDS), "format": "json_schema"}
+            if live else None}
 
 
 def live_judge(model_id, prompt, contract):
-    return LLMJudge(chat_invoker(model_id, prompt, format=contract.model_json_schema()))
+    return LLMJudge(chat_invoker(
+        model_id, prompt, format=contract.model_json_schema(), default_timeout=HOSTED_TIMEOUT_SECONDS,
+    ))
 
 
 def calibration_demo(args):
@@ -103,6 +109,7 @@ def benchmark(args):
             ["--model", model, "--runs", str(args.runs),
              "--prompt", str(args.prompt), "--output", str(path)],
             default_prompt=BASELINE_PROMPT, benchmark=(dataset, raw), make_invoker=benchmark_invoker,
+            inference_configuration=chat_options(default_timeout=HOSTED_TIMEOUT_SECONDS),
             report_metadata={"dataset_split": args.split, "provider": chat_provider(),
                              "execution_configuration": {"harness": "direct", "tools": [], "skill": None,
                                                          "response_envelope": "raw_or_single_json_fence"}},
@@ -112,7 +119,7 @@ def benchmark(args):
 
 
 def benchmark_invoker(model_id, prompt):
-    invoke = chat_invoker(model_id, prompt)
+    invoke = chat_invoker(model_id, prompt, default_timeout=HOSTED_TIMEOUT_SECONDS)
     return lambda sample: unwrap_response(invoke(sample))
 
 
@@ -161,7 +168,7 @@ def main(argv=None):
     compare.add_argument("--split", choices=SPLITS, default="regression", help="Source dataset for optional live judging")
     compare.add_argument("--judge-model", help="Opt in to live rubric review using this model ID")
     live = commands.add_parser("benchmark", help="Run a matched live model comparison")
-    live.add_argument("first", nargs="?", default=chat_model_id(DEFAULT_MODEL))
+    live.add_argument("first", nargs="?", default=chat_model_id(DEFAULT_MODEL, hosted_model=HOSTED_DEFAULT_MODEL))
     live.add_argument("second", nargs="?", default=(
         HOSTED_COMPARE_MODEL if chat_provider() == "cheaperinference" else "qwen3.5:2b"
     ))
@@ -173,7 +180,7 @@ def main(argv=None):
     calibration.add_argument("--live", action="store_true")
     calibration.add_argument("--runs", type=int, default=1)
     calibration.add_argument("--pairwise", action="store_true")
-    calibration.add_argument("--judge-model", default=chat_model_id(DEFAULT_JUDGE))
+    calibration.add_argument("--judge-model", default=chat_model_id(DEFAULT_JUDGE, hosted_model=HOSTED_DEFAULT_MODEL))
     trace = commands.add_parser("trace", help="Review the mocked Exercise 08 stage handoffs")
     trace.add_argument("--input", type=Path, help="Saved Exercise 08 failure_demo.py report")
     trace.add_argument("--langsmith-local", action="store_true", help="Show local LangSmith run nesting without upload")

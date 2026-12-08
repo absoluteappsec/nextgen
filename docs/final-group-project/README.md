@@ -1,51 +1,166 @@
-# Final group project · Engineer an Agentic AppSec Workflow
+# Final group project · Build an agentic vulnerability analysis workflow
 
-Use the protected second half of Day 2 to build and evaluate a workflow for one AppSec question. Choose **Source Code Analysis** or **Dynamic Application Security Analysis**. Both tracks use the same deliverables and peer review rubric.
+## The task
 
-Work from the repository root in the [Python 3.12 course environment](../../README.md#setup--check-install). Use the pinned requirements and the local Ollama setup from Exercise 00. Keep credentials, session data, and unrelated local files out of prompts, reports, and Git. Put experiment artifacts under `scripts/exercise-00a/results/`, which Git ignores. Run `python --version` and use the [offline check](COMPONENTS.md#offline-checks) before starting.
+Your group will build an AI workflow that analyzes a real open-source application and reports the vulnerabilities it finds, with evidence for each one. Choose one track:
 
-## Four milestones
+- **Track A: SAST (static analysis).** Your workflow explores the application's source code to find vulnerabilities.
+- **Track B: DAST (dynamic analysis).** Your workflow tests a running copy of the application and interprets how it responds.
 
-| Milestone | What your group produces |
-| --- | --- |
-| **Define and Evaluate** | A narrow security objective, scope and risk assessment, and a written evaluation plan with expected results, a baseline configuration, and acceptance criteria. Do this before changing the workflow. |
-| **Design and Implement** | A runnable workflow with explicit stage responsibilities and intermediate outputs, security-relevant context, one reusable Agent Skill, one controlled custom tool, and one bounded DeepAgents task. One agent stage is sufficient. |
-| **Execute and Investigate** | Saved execution records and a security assessment. Inspect a stage handoff, a tool result, and the underlying evidence. Record rejected requests, invalid responses, missing evidence, and failures as distinct outcomes. |
-| **Improve and Measure** | A baseline and variant run on the same cases, a case-level comparison and regression check, and a retrospective. Change one meaningful variable and hold the other settings fixed. |
+You will not finish a complete security assessment of the whole application. Instead, pick a focus, such as broken access control or injection, and build a workflow that does that job well. Then measure how well it works and improve it.
 
-Use the [templates](TEMPLATES.md) and the [component catalog](COMPONENTS.md). An Agent Skill packages a review method. A tool provides a capability that Python bounds. A stage hands its output to the next stage. Start with the fewest stages that make these responsibilities clear. Keep MCP, extra agents, chatbots, and hosted observability for optional extensions.
+## What you build
 
-## Track A — Source Code Analysis
+Every workflow combines four parts. Each part comes from a course exercise, so you can start from working code.
 
-Choose authorized local source or an approved open-source checkout, one weakness or security question, and a handful of files. Examples include a Django authentication control inventory, authorization on one Express operation, or a narrowly scoped SQL review. Choose how to profile the application, select context, inspect candidates, independently review supporting and contrary evidence, and report. Use the [manual AppSec methods](../../README.md#optional-final-group-lab-methods) to decide which controls and trust boundaries matter.
+| Part | What it does | Start from |
+| --- | --- | --- |
+| **Prompts** | Tell each stage what to look for and what to hand to the next stage. | [Exercise 01 prompts](../../scripts/exercise-01/prompts/) and [Exercise 08 stage instructions](../../scripts/exercise-08/stage_instructions.json) |
+| **Skills** | Package a review method in a `SKILL.md` file that the agent loads when it needs it. | [Exercise 01a skill catalog](../../scripts/exercise-01a/SKILL_CATALOG.md) and [Exercise 23 skills](../../scripts/extras/exercise-23/skills/) |
+| **Tools** | Let the agent read code or send requests. Python, not the model, decides what each tool is allowed to do. | [Exercise 04a reader](../../scripts/exercise-04a/source_reader.py), [read-only source backend](../../scripts/exercise-08/sast_scope.py), and [Exercise 09 HTTP collector](../../scripts/exercise-09/agentic_dast_xss.py) |
+| **Deep agents** | Run each stage as a DeepAgents task with limits on model calls, tool calls, and time. Python checks each stage's output before the next one starts. | [Exercise 08 workflow](../../scripts/exercise-08/agent_workflow.py) and [Exercise 23 DeepAgents demo](../../scripts/extras/exercise-23/deepagent_skills_demo.py) |
 
-**Minimum project.** Review one security behavior using two independently reviewed fixture cases, ideally one that supports the hypothesis and one that challenges it. Use one bounded agent stage to choose or interpret evidence from a controlled reader, then verify citations and report a decision for each case. Compare one change, such as context selection or a stage instruction. Stop after you have paired records, one regression check, a supported or unresolved assessment, and a retrospective. You may choose your own fixture and evaluator.
+A typical workflow has three to five stages, for example **map → find → verify → report**. Each stage should have one clear job and a structured output that the next stage can check.
 
-**Optional starter.** Reuse the two invoice cases from [Exercise 08](../../scripts/exercise-08/INSTRUCTIONS.md), the [Exercise 02 context corpus and case key](../../scripts/exercise-02/context_dataset.json), and the [broken-access-control skill](../../scripts/exercise-08/skills/broken-access-control/SKILL.md). The shipped workflow collects allowlisted source, analyzes candidates, and independently validates them. The Exercise 04a reader bounds the source access. Run the baseline, copy [stage_instructions.json](../../scripts/exercise-08/stage_instructions.json) into the results directory as `capstone-static-instructions.json`, and change one instruction before running the variant. Both commands default to Exercise 08’s `deepseek-v4.1-flash-1017` with CheaperInference configured. Check that your key allows that model. For a local run, pull `qwen3.5:2b` in Ollama. Use the same model in both commands. Choose fresh output filenames on reruns.
+## Target applications
 
-```console
-python scripts/exercise-08/deepagent_sast_demo.py --modes orchestrated --runs 1 --output scripts/exercise-00a/results/capstone-static-baseline.json
-python scripts/exercise-08/deepagent_sast_demo.py --modes orchestrated --runs 1 --instructions scripts/exercise-00a/results/capstone-static-instructions.json --output scripts/exercise-00a/results/capstone-static-variant.json
-```
+| Track | Application | How to get it |
+| --- | --- | --- |
+| SAST | [Vulnerable Task Manager (VTM)](https://github.com/redpointsec/vtm), a Django app | `git clone https://github.com/redpointsec/vtm.git scripts/exercise-08/repo` |
+| DAST | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop), a Node.js and Angular app | `docker run --rm -p 127.0.0.1:3000:3000 bkimminich/juice-shop` |
 
-Compare the two reports side by side by `case_id`. Inspect `stages`, `artifacts`, and the per-run `scores` for completion, evidence coverage, and what validation retained or rejected. Real line references establish where evidence came from. Read the cited code to check whether it supports the decision. [Exercise 06's four SQL fixtures](../../scripts/exercise-06/fixtures/) provide a different reviewed dataset and native discovery and decision scores.
+Both applications are intentionally vulnerable and safe to test on your own machine. Use only these targets or others your instructor approves.
 
-**Offline starter.** Use the [scripted-stage pattern](DYNAMIC-START.md#scripted-model-fallback) and point `SKILL_DIR` at the broken-access-control skill. For the invoice cases, build two small `evidence.md` snapshots from the [course corpus](../../scripts/exercise-02/corpus/). Put `billing_routes.py` in the baseline and add `invoice_policy.py` in the variant. Label each excerpt with its artifact ID. Run the same scripted capture read for invoice detail and receipt in both configurations. Score each case's required artifact IDs from the reviewed case key against the lines actually returned. Record relevant artifacts read, required artifacts, and irrelevant artifacts read. Independently assess each route from the supplied source. The measured result is context coverage, and the scripted judgment remains separate from your assessment. Exercise 08's scripted-model tests also show how to supply a fixed model to its full workflow. Use this path if live runs produce invalid handoffs or provider latency consumes the build time.
+## Steps
 
-**Stretch goals.** Review one operation in a vetted open-source checkout after establishing a baseline. Add one relevant source of context or use local MCP if it serves your objective. Account for missing files and unreviewed paths in the assessment. Open-source availability does not establish complete vulnerability ground truth.
+### 1. Set up
 
-## Track B — Dynamic Application Security Analysis
+Work from the repository root in the [course environment](../../README.md#setup--check-install). Run the [offline checks](COMPONENTS.md#offline-checks) that match your track. Then get your target application running or cloned.
 
-Choose an explicitly authorized course target or instructor-approved captures. Scope one endpoint, input, or behavior and record the permitted interaction and applicable role. Examples include identifying inputs, distinguishing a login redirect from a response from the intended route, and assessing whether an observed event belongs to the tested interaction. Keep collection application-controlled. Give the agent only the approved evidence needed to interpret the behavior.
+Save all project output under `scripts/exercise-00a/results/`. Git ignores that folder.
 
-**Minimum project.** Review one HTTP behavior using two independently reviewed observations or evidence cases, including one that is incomplete or irrelevant to the hypothesis. Use a reusable skill and one bounded DeepAgents task with a controlled evidence tool. Hand off the captured artifact and interaction metadata, check citations and record a decision per case, then compare one change in evidence selection, instructions, or validation. Stop after you have paired records, one regression check, an evidence-limited assessment, and a retrospective. HTTP-only and captured-evidence projects qualify.
+### 2. Choose a focus and plan your test
 
-**Optional starter.** Use [Exercise 09](../../scripts/exercise-09/INSTRUCTIONS.md) to capture the bundled loopback fixture's HTTP observation. The [dynamic starting point](DYNAMIC-START.md) gives the exact commands and a copyable bridge between the existing review stage, the XSS evidence-review skill, and a read-only evidence snapshot. Groups choose their evidence question, interpretation criteria, and measured change.
+Fill in the [project plan](TEMPLATES.md#project-plan) and [evaluation plan](TEMPLATES.md#evaluation-plan) before you build.
 
-**Stretch goals.** Compare the HTTP evidence with a clearly labeled browser artifact or an instructor-approved capture that establishes route and session context. Existing Playwright and Chromium are optional for a live rendering of the bundled fixture. Skip added browser dependencies and retain the authorized target boundary.
+- **Pick a vulnerability class.** For example: missing authorization checks, SQL injection, cross-site scripting, or insecure session handling.
+- **Set the scope.** Name the parts of the app your workflow will cover, such as all Django views in VTM or the Juice Shop login and basket APIs.
+- **Build a small answer key.** Find at least **three known vulnerabilities** in your scope and at least **one area that looks risky but is safe**. You can find them by hand, use the course exercises, or use Juice Shop's published challenge list. This key lets you measure whether your workflow finds real issues and avoids false alarms.
 
-## If your planned run stalls
+### 3. Build the workflow
 
-- **Local inference unavailable or slow.** Switch at the first run checkpoint. Use the existing Exercise 08 [scripted-model test pattern](../../scripts/exercise-08/tests/test_agent_workflow.py) to run the bounded harness offline. Keep the scripted responses fixed where the experiment permits and measure one deterministic change in evidence availability or validation. Record whether the change affects the evidence accepted, a stage decision, or the failure status. Label model replies as scripted and live model behavior as unverified. The [Exercise 08 failure demo and Exercise 22 trace](COMPONENTS.md#offline-checks) are reference runs for understanding handoffs.
-- **Browser, loopback, or external checkout unavailable.** Use the bundled HTTP and browser simulation for Track B or local fixture cases for Track A. Record artifact provenance and keep simulated results distinct from observations of a running application.
-- **Invalid model output, optional integration unavailable, or time short.** Keep the failed attempt and the last valid handoff. Use the existing schema or a scripted reply to continue testing the deterministic boundary. Use a direct local tool and local JSON records. Complete the two-case minimum and one comparison before adding scope or running more repetitions.
+Build your stages using the four parts above. Your workflow must:
+
+- explore the application itself, not just files or responses you hand-picked,
+- use at least one skill and at least one custom tool that you wrote or adapted,
+- run at least one bounded DeepAgents stage,
+- cite evidence for every finding: file and line numbers for SAST, or the request and response for DAST,
+- save a record of every run, including each stage's output, tool calls, failures, and time.
+
+Keep the first version simple. Get one working path from start to report before adding stages.
+
+### 4. Run a baseline and investigate
+
+Run your workflow against the target and save the record. Then check its work:
+
+- Which items in your answer key did it find? Which did it miss?
+- Which findings are false alarms? Read the cited code or response to decide.
+- Where did the workflow go wrong first? Look at the tool results and each stage's handoff.
+
+Record failures by type: a blocked tool request, invalid model output, missing evidence, or a timeout. Each type points to a different fix.
+
+### 5. Improve one thing and measure
+
+Change **one** part of your workflow, such as a prompt, a skill, a tool, or a verification stage. Keep the model, target, and answer key the same. Run again and compare the results finding by finding. Report what improved and what got worse.
+
+### 6. Report and present
+
+Write a [security assessment](TEMPLATES.md#security-assessment) of your findings and an [engineering retrospective](TEMPLATES.md#engineering-retrospective). Then present your workflow and results using the [presentation outline](TEMPLATES.md#group-presentation-and-peer-review).
+
+Label each finding:
+
+- **supported**: the evidence shows the vulnerability exists.
+- **rejected**: the evidence shows it does not.
+- **unresolved**: there is not enough evidence to decide.
+
+## Track A · SAST workflow
+
+Your workflow reads VTM's source code and finds vulnerabilities in your chosen class. A strong SAST workflow usually has these stages:
+
+1. **Map.** List the routes, views, and models, and the controls that protect them. The [route inventory script](../../scripts/exercise-01a/skills/application-discovery/scripts/list_routes.py) and the [application-discovery skill](../../scripts/exercise-01a/skills/application-discovery/SKILL.md) help here.
+2. **Find.** Review each route in scope and list candidate vulnerabilities with file and line citations.
+3. **Verify.** Re-read the code for each candidate and decide whether it is supported, rejected, or unresolved.
+4. **Report.** Write each supported finding with its location, impact, and fix. Use the [security-report skill](../../scripts/extras/exercise-23/skills/security-report/SKILL.md).
+
+**Starting code:**
+
+- [Exercise 08](../../scripts/exercise-08/INSTRUCTIONS.md) has a working context → analysis → validation workflow. It can already review up to four VTM files:
+
+  ```console
+  python scripts/exercise-08/deepagent_sast_demo.py --vtm-dir scripts/exercise-08/repo/taskManager --vtm-file taskManager_urls.py --vtm-file models.py --output scripts/exercise-00a/results/capstone-vtm-baseline.json
+  ```
+
+- [`sast_scope.py`](../../scripts/exercise-08/sast_scope.py) gives a DeepAgents agent read-only access to a whole repository plus a skills folder, with `ls`, `read_file`, `glob`, and `grep` tools. Use it when your agent needs to explore beyond a few files.
+- [Exercise 23](../../scripts/extras/exercise-23/INSTRUCTIONS.md) runs a DeepAgents review of VTM with the Django security and OWASP Top 10 skills.
+- The [Django authorization reference](../../scripts/exercise-08/DJANGO_AUTHORIZATION_REFERENCE.md) shows what correct ownership checks look like.
+
+## Track B · DAST workflow
+
+Your workflow sends requests to a local Juice Shop, collects evidence, and decides what the evidence shows. A strong DAST workflow usually has these stages:
+
+1. **Map.** Find the pages, API endpoints, and inputs in scope. Juice Shop's JavaScript bundle and its `/api` and `/rest` routes are good places to start.
+2. **Plan.** For each input, choose the tests that match your vulnerability class.
+3. **Test.** Send requests through your HTTP tool and save each request and response.
+4. **Verify.** Check each response for clear evidence, and repeat a test when the result is unclear.
+5. **Report.** Write each supported finding with the request, the response evidence, the impact, and a fix.
+
+**Starting code:**
+
+- [Exercise 09](../../scripts/exercise-09/INSTRUCTIONS.md) collects HTTP and browser evidence and keeps it tied to the request that produced it. Adapt its collector into a tool that only accepts `http://127.0.0.1:3000` URLs.
+- The [dynamic starter](DYNAMIC-START.md) shows how to feed captured evidence to a bounded review stage with the [XSS evidence-review skill](../../scripts/exercise-01a/skills/xss-evidence-review/SKILL.md).
+- [Exercise 04a](../../scripts/exercise-04a/INSTRUCTIONS.md) shows how to wrap a capability as a tool with strict limits, and optionally expose it over MCP.
+
+Your HTTP tool must enforce these limits in Python:
+
+- Allow only the local target host and port.
+- Cap the number of requests per stage and per run.
+- Block destructive actions that are out of scope, such as deleting other users' data.
+- Never use [`fetch_url_tool.py`](../../scripts/exercise-08/fetch_url_tool.py). It is intentionally vulnerable to SSRF.
+
+## Models
+
+Hosted runs use `deepseek-v4.1-flash-1017`. If it is slow or unavailable, use `qwen3-235b-a22b-2507` or `mercury-3`. Local Ollama runs use `qwen3.5:2b`. Use **one model for every run you compare**. If you switch models, rerun your baseline.
+
+## Minimum project
+
+If time is short, a complete minimum project has:
+
+- one vulnerability class and a small scope,
+- an answer key with at least three known vulnerabilities and one safe area,
+- a working workflow with at least one skill, one custom tool, and one bounded DeepAgents stage,
+- a baseline run, one improvement, and a finding-by-finding comparison,
+- a security assessment and a retrospective.
+
+A failed run that you explain well still counts as a result.
+
+## Rules
+
+- Test only the approved targets, running on your own machine.
+- Keep passwords, API keys, cookies, and session tokens out of prompts, reports, and Git.
+- Let Python enforce every limit. Do not rely on the prompt to keep the agent in scope.
+- Do not claim a vulnerability without evidence. A model's confidence is not evidence.
+
+## If you get stuck
+
+- **The model is slow or returns bad output.** Switch to a fallback model and rerun your baseline. Keep the failed record, because it is a result.
+- **Your workflow runs out of time or calls.** Narrow the scope to fewer routes or endpoints before raising the limits.
+- **The target will not run.** For SAST, review the cloned source directly. For DAST, ask your instructor for saved captures, and label your results **recorded**.
+- **Too many false alarms.** Add or strengthen a verify stage that re-reads the code or repeats the request.
+
+## Stretch goals
+
+- Cover a second vulnerability class with a second skill.
+- Combine tracks: use SAST findings to choose which endpoints to test with DAST.
+- Run your workflow on a second open-source application with your instructor's approval. Without an answer key, report what you reviewed and leave the rest unknown.
+
+See the [component catalog](COMPONENTS.md) for more reusable code.

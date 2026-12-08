@@ -2,6 +2,8 @@
 
 **About 20 minutes plus model response time.** Follow one invoice review from evidence collection to a validated finding. Run from the repository root with the [course environment](../../README.md#setup--check-install). Hosted runs use `deepseek-v4.1-flash-1017` through [CheaperInference](../../README.md#cheaperinference-classroom-setup). If your key has an **Allowed models** list, add the exact ID `deepseek-v4.1-flash-1017` before running. Use `--model ID` to test another allowed model.
 
+If DeepSeek is slow or unavailable, use a tested fallback: `--model qwen3-235b-a22b-2507` costs less, and `--model mercury-3` responds fastest. Add the ID to your key's **Allowed models** list first. Use one model for both your baseline and revised runs. If you switch models, rerun the baseline.
+
 ## 1. Run the comparison
 
 ```console
@@ -68,7 +70,25 @@ See the [Django authorization examples](DJANGO_AUTHORIZATION_REFERENCE.md) for o
 
 Plan about 20 minutes for setup, report inspection, and one instruction change. Save a live fixture report in advance. If a live run stalls, use the scripted handoffs. Ask students which check blocked a decision and what the cited evidence actually shows.
 
-In an earlier reference run, `gpt-oss-120b` completed both orchestrated cases in 152 seconds using ten model calls. Analysis found the expected receipt issue, but validation did not retain it as a supported finding. Ask students to distinguish successful handoffs from correct findings.
+**Model choice.** The default is `deepseek-v4.1-flash-1017`. On 2026-12-08, each candidate ran both invoice cases twice in both modes with the 120-second client timeout (`--runs 2`). Three models completed every orchestrated run and kept only the expected receipt finding:
+
+| Model | Orchestrated runs completed | Seconds per orchestrated case (max) | Calls and tokens per student run | Cost per student run |
+| --- | --- | --- | --- | --- |
+| `deepseek-v4.1-flash-1017` (default) | 4/4 | 39 (42) | 11 calls, 34,000 tokens | $0.0044 |
+| `qwen3-235b-a22b-2507` (lower cost) | 4/4 | 25 (39) | 13 calls, 24,000 tokens | $0.0019 |
+| `mercury-3` (fastest) | 4/4 | 13 (14) | 11 calls, 35,000 tokens | $0.0061 |
+
+A student run is one repetition of both modes on both cases. Costs use the CheaperInference catalog prices on the test date. The other candidates are not recommended:
+
+- `glm-5.3-flash` completed 3/4 and averaged 134 seconds per orchestrated case, with a maximum of 164.
+- `qwen3-coder-30b-a3b` completed 4/4, but validation kept a false positive. `llama-3.3-70b` completed 3/4 and also kept a false positive.
+- `claude-haiku-5.5` completed 3/4. One analysis stage failed.
+- `gemini-2.5-flash-lite` completed 2/4 and reported the wrong findings.
+- `mistral-small-3.2-24b-instruct`, `gpt-4.1-nano`, and `qwen3.5-flash` completed 0/4.
+- In earlier runs that day, `gpt-6-luna` and `gpt-oss-120b` stopped orchestrated cases at incomplete or invalid handoffs.
+- The unpinned `deepseek-v4.1-flash` completed 4/4, but one direct call hit the 120-second timeout. Use the pinned ID.
+
+For 40 students with three runs each, plan on about 1,300–1,600 calls and 3–4 million tokens. That is roughly $0.55 with DeepSeek, $0.25 with Qwen, or $0.75 with Mercury. These results come from two repetitions per case with a few runs at once. Concurrent load from a full class is unverified. If runs slow down when everyone starts, move some students to a fallback and have them rerun their baseline on that model. Ask students to distinguish successful handoffs from correct findings.
 
 Budget two direct calls and up to 18 orchestrated calls per student across both cases. In [the workflow](agent_workflow.py), only context and validation can read approved source via the Exercise 04a tool. Validation receives no reader when there are zero candidates. Each stage allows up to three model turns and four read requests. The model can request a follow-up read on the second turn. The final turn is reserved for the handoff. Python checks [the handoff schema](workflow_contracts.py) and whether citations refer to evidence the stage had.
 

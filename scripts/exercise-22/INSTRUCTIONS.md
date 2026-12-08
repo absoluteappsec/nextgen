@@ -32,18 +32,18 @@ In `unsupported-validation`, find the citation to a file the validator never rea
 
 ## Optional live comparisons
 
-Follow the [CheaperInference setup](../../README.md#cheaperinference-classroom-setup). The live judge uses `glm-5.3-flash`. The benchmark compares it with `gpt-oss-120b`. Both models receive the same prompt and cases. Use a fresh output directory.
+Follow the [CheaperInference setup](../../README.md#cheaperinference-classroom-setup). The live judge uses `deepseek-v4.1-flash-1017`. The benchmark compares it with `gpt-oss-120b`. Ensure student keys allow both model IDs. Both models receive the same prompt and cases. Hosted benchmark and judge calls use a 120-second client timeout by default. Set `OPENAI_TIMEOUT_SECONDS` in `.env` to override it. Use a fresh output directory.
 
 ```console
 python scripts/exercise-22/run_eval.py calibrate --live
-python scripts/exercise-22/run_eval.py benchmark glm-5.3-flash gpt-oss-120b --output-dir exercise22-results
+python scripts/exercise-22/run_eval.py benchmark deepseek-v4.1-flash-1017 gpt-oss-120b --output-dir exercise22-results
 python scripts/exercise-22/run_eval.py compare exercise22-results/baseline.json exercise22-results/variant.json
 ```
 
 To judge the saved answers against the development cases, use:
 
 ```console
-python scripts/exercise-22/run_eval.py compare exercise22-results/baseline.json exercise22-results/variant.json --split development --judge-model glm-5.3-flash
+python scripts/exercise-22/run_eval.py compare exercise22-results/baseline.json exercise22-results/variant.json --split development --judge-model deepseek-v4.1-flash-1017
 ```
 
 The judge sees the reviewed reference and the answer. Consider whether it may favor answers from the same model. For a held-out check, rerun the benchmark with `--split held-out` and the chosen prompt.
