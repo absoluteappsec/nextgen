@@ -282,6 +282,23 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(report["metrics"]["direct"]["completion"]["value"], 1)
         self.assertIn("Trace the route evidence", repr(model.invoke.call_args))
 
+    def test_hosted_cli_defaults_to_luna_and_extends_deadlines(self):
+        settings = {"OPENAI_BASE_URL": "https://api.cheaperinference.com/v1", "OPENAI_TIMEOUT_SECONDS": "120"}
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "report.json"
+            model = Mock()
+            model.invoke.return_value = analysis_reply()
+            with (patch("course_chat.course_settings", return_value=settings),
+                  patch("deepagent_sast_demo.create_chat_model", return_value=model) as create,
+                  redirect_stdout(StringIO())):
+                main(["--modes", "direct", "--output", str(output)])
+            report = json.loads(output.read_text(encoding="utf-8"))
+
+        create.assert_called_once_with("gpt-6-luna", format=None)
+        self.assertEqual(report["configuration"]["inference"]["timeout_seconds"], 120)
+        self.assertEqual(report["limits"]["stage_seconds"], 130)
+        self.assertEqual(report["limits"]["workflow_seconds"], 360)
+
 
 class MetricTests(unittest.TestCase):
     def test_match_duplicates_unsupported_and_misses(self):

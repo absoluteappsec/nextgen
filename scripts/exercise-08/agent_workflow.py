@@ -11,7 +11,10 @@ from deepagents.middleware.filesystem import FilesystemMiddleware
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ExtendedModelResponse
 from langchain.agents.structured_output import StructuredOutputError, ToolStrategy
-from course_chat import chat_completion_reason, supports_chat_format, with_chat_format
+from course_chat import (
+    DEFAULT_API_TIMEOUT_SECONDS, api_timeout_seconds, chat_completion_reason, chat_provider,
+    supports_chat_format, with_chat_format,
+)
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.errors import GraphRecursionError
@@ -29,6 +32,13 @@ TOOL_LIMIT = 4
 STAGE_SECONDS = 70
 WORKFLOW_SECONDS = 180
 RECURSION_LIMIT = 24
+
+
+def timing_limits():
+    extra = 0
+    if chat_provider() == "cheaperinference":
+        extra = max(0, api_timeout_seconds() - DEFAULT_API_TIMEOUT_SECONDS)
+    return STAGE_SECONDS + extra, WORKFLOW_SECONDS + 3 * extra
 
 
 def completion_reason(message):
@@ -381,7 +391,7 @@ def execute_stage(stage, state):
         stage == "validation" and bool(state["artifacts"]["analysis"].candidates)
     )
     policy = StagePolicy(
-        record, needs_source, min(started + STAGE_SECONDS, state["deadline"]), require_first_read=needs_source,
+        record, needs_source, min(started + state["stage_seconds"], state["deadline"]), require_first_read=needs_source,
     )
     try:
         policy.check_time()
@@ -434,10 +444,11 @@ def run_workflow(run_id, mode, task, store, instructions, skill, get_model=None,
     if mode not in {"direct", "orchestrated", "no-validation"}:
         raise ValueError("Unknown workflow mode")
     started = perf_counter()
+    stage_seconds, workflow_seconds = timing_limits() if mock is None else (STAGE_SECONDS, WORKFLOW_SECONDS)
     state = {
         "run_id": run_id, "mode": mode, "task": task, "store": store, "instructions": instructions,
         "skill": skill, "get_model": get_model, "analysis_sources": list(curated), "mock": mock,
-        "artifacts": {}, "stages": [], "deadline": started + WORKFLOW_SECONDS,
+        "artifacts": {}, "stages": [], "stage_seconds": stage_seconds, "deadline": started + workflow_seconds,
     }
     # The harness decides which evidence to request within a stage. These edges
     # and the contract checks are application decisions, outside the model.

@@ -17,8 +17,7 @@ from course_fixtures import CONTEXT_DIR, ContextManifest
 from baseline_eval import chat_model_id, chat_options, chat_provider, create_chat_model, save_report
 
 from agent_workflow import (
-    CONTRACTS, MODEL_LIMIT, RECURSION_LIMIT, STAGE_SECONDS, TOOL_LIMIT, WORKFLOW_SECONDS,
-    run_workflow, timestamp,
+    CONTRACTS, MODEL_LIMIT, RECURSION_LIMIT, TOOL_LIMIT, run_workflow, timing_limits, timestamp,
 )
 from skill_files import load_skill
 from source_reader import FixtureStore
@@ -28,6 +27,7 @@ from workflow_metrics import aggregate, fixture_truth, score_case, total_usage
 INPUT_FILES = ("billing_routes.py", "invoice_policy.py", "operations_policy.py")
 FIXTURE_CASES = ("invoice-detail", "invoice-receipt")
 DEFAULT_MODEL = "qwen3.5:2b"
+HOSTED_DEFAULT_MODEL = "gpt-6-luna"
 DEFAULT_INSTRUCTIONS = EXERCISE_DIR / "stage_instructions.json"
 
 
@@ -100,7 +100,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--modes", nargs="+", default=["direct", "orchestrated"], choices=["direct", "orchestrated", "no-validation"])
     parser.add_argument("--runs", type=int, default=1)
-    parser.add_argument("--model", default=chat_model_id(DEFAULT_MODEL))
+    parser.add_argument("--model", default=chat_model_id(DEFAULT_MODEL, hosted_model=HOSTED_DEFAULT_MODEL))
     parser.add_argument("--instructions", type=Path, default=DEFAULT_INSTRUCTIONS)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--vtm-dir", type=Path, help="Directory inside a dedicated, trusted VTM checkout")
@@ -118,6 +118,8 @@ def main(argv=None):
     try:
         instructions = load_instructions(args.instructions)
         skill = load_skill(EXERCISE_DIR / "skills" / "broken-access-control").body
+        stage_seconds, workflow_seconds = timing_limits()
+        inference = chat_options()
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -125,7 +127,7 @@ def main(argv=None):
     configuration = {
         "provider": chat_provider(),
         "model_id": args.model,
-        "inference": {**chat_options(), "format": "stage_schema", "tool_turn_format": None},
+        "inference": {**inference, "format": "stage_schema", "tool_turn_format": None},
     }
     @cache
     def get_model():
@@ -137,8 +139,8 @@ def main(argv=None):
                    for mode in dict.fromkeys(run["mode"] for run in runs)}
         report = {
             "timestamp": timestamp(), "dataset_sha256": fingerprint, "configuration": configuration,
-            "limits": {"models_per_stage": MODEL_LIMIT, "tools_per_stage": TOOL_LIMIT, "stage_seconds": STAGE_SECONDS,
-                       "workflow_seconds": WORKFLOW_SECONDS, "recursion_limit": RECURSION_LIMIT},
+            "limits": {"models_per_stage": MODEL_LIMIT, "tools_per_stage": TOOL_LIMIT, "stage_seconds": stage_seconds,
+                       "workflow_seconds": workflow_seconds, "recursion_limit": RECURSION_LIMIT},
             "instructions": instructions, "skill_sha256": sha256(skill.encode()).hexdigest(),
             "contracts": {key: value.model_json_schema() for key, value in CONTRACTS.items()},
             "metrics": metrics, "runs": runs,

@@ -1,5 +1,6 @@
 """Configure course chat generation. Retrieval embeddings stay local."""
 
+import math
 import os
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from dotenv import dotenv_values
 CHEAPERINFERENCE_URL = "https://api.cheaperinference.com/v1"
 HOSTED_MODEL = "glm-5.3-flash"
 HOSTED_COMPARE_MODEL = "gpt-oss-120b"
+DEFAULT_API_TIMEOUT_SECONDS = 60
 STUDENT_MODELS = (HOSTED_MODEL, HOSTED_COMPARE_MODEL, "gpt-5.6-luna")
 OLLAMA_OPTIONS = {"temperature": 0.0, "reasoning": False, "format": "json", "num_ctx": 8192}
 
@@ -20,13 +22,28 @@ def chat_provider():
     return "cheaperinference" if course_settings().get("OPENAI_BASE_URL") else "ollama"
 
 
-def chat_model_id(local_model):
-    return HOSTED_MODEL if chat_provider() == "cheaperinference" else local_model
+def chat_model_id(local_model, *, hosted_model=HOSTED_MODEL):
+    return hosted_model if chat_provider() == "cheaperinference" else local_model
+
+
+def api_timeout_seconds(settings=None):
+    settings = course_settings() if settings is None else settings
+    try:
+        timeout = float(settings.get("OPENAI_TIMEOUT_SECONDS", DEFAULT_API_TIMEOUT_SECONDS))
+    except (TypeError, ValueError):
+        timeout = 0
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("OPENAI_TIMEOUT_SECONDS must be a positive number")
+    return timeout
 
 
 def chat_options():
     if chat_provider() == "cheaperinference":
-        return {"temperature": 0.0, "format": "json", "endpoint": "chat_completions"}
+        options = {"temperature": 0.0, "format": "json", "endpoint": "chat_completions"}
+        timeout = api_timeout_seconds()
+        if timeout != DEFAULT_API_TIMEOUT_SECONDS:
+            options["timeout_seconds"] = timeout
+        return options
     return OLLAMA_OPTIONS.copy()
 
 
@@ -59,7 +76,7 @@ def create_chat_model(model_id=None, *, local_model="gemma4:e2b", **options):
         base_url=settings["OPENAI_BASE_URL"],
         temperature=options.get("temperature", 0.0),
         max_retries=0,
-        timeout=60,
+        timeout=api_timeout_seconds(settings),
         use_responses_api=False,
         model_kwargs={"response_format": response_format(options.get("format", "json"))}
         if options.get("format", "json") is not None else {},
