@@ -23,7 +23,7 @@ Save a small excerpt of one capture as UTF-8 text in `scripts/exercise-00a/resul
 
 ## 2. Connect the existing skill, tool, and review stage
 
-Copy this bridge into `scripts/exercise-00a/results/capstone-dynamic/review_stage.py`. Run it with `python scripts/exercise-00a/results/capstone-dynamic/review_stage.py` from the repository root. Edit the assignment for your question. The example uses the same local model and limits as Exercise 08. Pull `qwen3.5:2b` in Ollama before running it. Keep the same Ollama model and settings on both sides of your experiment.
+Copy this bridge into `scripts/exercise-00a/results/capstone-dynamic/review_stage.py`. Run it with `python scripts/exercise-00a/results/capstone-dynamic/review_stage.py` from the repository root. Edit the assignment for your question. The example uses the Exercise 08 defaults. Configure CheaperInference with a key that allows `deepseek-v4.1-flash-1017`, or pull `qwen3.5:2b` for local Ollama. Use the same model and settings for both runs.
 
 ```python
 import json
@@ -32,12 +32,12 @@ from pathlib import Path
 from time import perf_counter
 
 sys.path.insert(0, str(Path("scripts/exercise-08").resolve()))
-from deepagent_sast_demo import DEFAULT_MODEL, load_skill
+from deepagent_sast_demo import DEFAULT_MODEL, HOSTED_DEFAULT_MODEL, load_skill
 from agent_workflow import (
-    STAGE_SECONDS, StageFailure, StagePolicy, covered, observed_reads,
+    HOSTED_TIMEOUT_SECONDS, StageFailure, StagePolicy, covered, observed_reads, timing_limits,
     parse_output, run_agent_stage, stage_prompt,
 )
-from baseline_eval import chat_provider, create_chat_model
+from baseline_eval import chat_model_id, chat_provider, create_chat_model
 from langsmith import tracing_context
 from source_reader import FixtureStore
 
@@ -53,7 +53,7 @@ def review(model, assignment):
         "over_budget_requests": 0, "first_read_required": False, "stage": "evidence_review",
     }
     policy = StagePolicy(
-        record, can_read=True, deadline=started + STAGE_SECONDS, require_first_read=True,
+        record, can_read=True, deadline=started + timing_limits()[0], require_first_read=True,
     )
     instructions = {
         "validation": "Read the capture and assess the supplied claim. Return one decision "
@@ -80,7 +80,10 @@ def review(model, assignment):
 
 
 if __name__ == "__main__":
-    model = create_chat_model(local_model=DEFAULT_MODEL, format=None)
+    model = create_chat_model(
+        chat_model_id(DEFAULT_MODEL, hosted_model=HOSTED_DEFAULT_MODEL),
+        format=None, default_timeout=HOSTED_TIMEOUT_SECONDS,
+    )
     assignment = "Assess the claim that the supplied HTTP observation shows marker reflection."
     report = {"mode": chat_provider(), "model_id": getattr(model, "model_name", None) or model.model,
               **review(model, assignment)}

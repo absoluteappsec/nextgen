@@ -17,7 +17,8 @@ from course_fixtures import CONTEXT_DIR, ContextManifest
 from baseline_eval import chat_model_id, chat_options, chat_provider, create_chat_model, save_report
 
 from agent_workflow import (
-    CONTRACTS, MODEL_LIMIT, RECURSION_LIMIT, TOOL_LIMIT, run_workflow, timing_limits, timestamp,
+    CONTRACTS, HOSTED_TIMEOUT_SECONDS, MODEL_LIMIT, RECURSION_LIMIT, TOOL_LIMIT,
+    run_workflow, timing_limits, timestamp,
 )
 from skill_files import load_skill
 from source_reader import FixtureStore
@@ -27,7 +28,7 @@ from workflow_metrics import aggregate, fixture_truth, score_case, total_usage
 INPUT_FILES = ("billing_routes.py", "invoice_policy.py", "operations_policy.py")
 FIXTURE_CASES = ("invoice-detail", "invoice-receipt")
 DEFAULT_MODEL = "qwen3.5:2b"
-HOSTED_DEFAULT_MODEL = "gpt-6-luna"
+HOSTED_DEFAULT_MODEL = "deepseek-v4.1-flash-1017"
 DEFAULT_INSTRUCTIONS = EXERCISE_DIR / "stage_instructions.json"
 
 
@@ -119,7 +120,7 @@ def main(argv=None):
         instructions = load_instructions(args.instructions)
         skill = load_skill(EXERCISE_DIR / "skills" / "broken-access-control").body
         stage_seconds, workflow_seconds = timing_limits()
-        inference = chat_options()
+        inference = chat_options(default_timeout=HOSTED_TIMEOUT_SECONDS)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -131,7 +132,7 @@ def main(argv=None):
     }
     @cache
     def get_model():
-        return create_chat_model(args.model, format=None)
+        return create_chat_model(args.model, format=None, default_timeout=HOSTED_TIMEOUT_SECONDS)
 
     try:
         runs, fingerprint = run_benchmark(args, instructions, skill, get_model)
@@ -148,8 +149,14 @@ def main(argv=None):
         for run in runs:
             run["model_configuration"] = configuration
             run["token_usage"] = total_usage(run["stages"])
-            stages = ", ".join(f"{stage['stage']}={stage['error'] or stage['status']}" for stage in run["stages"])
-            print(f"{run['mode']} | {run.get('case_id', 'vtm')} | {run['status']} | {stages}")
+            stages = []
+            for stage in run["stages"]:
+                status = stage["error"] or stage["status"]
+                if reason := stage.get("incomplete_reason"):
+                    finish = stage.get("finish_reason")
+                    status += f" ({reason}, finish={finish})" if finish else f" ({reason})"
+                stages.append(f"{stage['stage']}={status}")
+            print(f"{run['mode']} | {run.get('case_id', 'vtm')} | {run['status']} | {', '.join(stages)}")
         output.parent.mkdir(parents=True, exist_ok=True)
         save_report(output, report)
     except (OSError, ValueError) as exc:

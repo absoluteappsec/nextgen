@@ -26,10 +26,10 @@ def chat_model_id(local_model, *, hosted_model=HOSTED_MODEL):
     return hosted_model if chat_provider() == "cheaperinference" else local_model
 
 
-def api_timeout_seconds(settings=None):
+def api_timeout_seconds(settings=None, *, default=DEFAULT_API_TIMEOUT_SECONDS):
     settings = course_settings() if settings is None else settings
     try:
-        timeout = float(settings.get("OPENAI_TIMEOUT_SECONDS", DEFAULT_API_TIMEOUT_SECONDS))
+        timeout = float(settings.get("OPENAI_TIMEOUT_SECONDS", default))
     except (TypeError, ValueError):
         timeout = 0
     if not math.isfinite(timeout) or timeout <= 0:
@@ -37,10 +37,10 @@ def api_timeout_seconds(settings=None):
     return timeout
 
 
-def chat_options():
+def chat_options(*, default_timeout=DEFAULT_API_TIMEOUT_SECONDS):
     if chat_provider() == "cheaperinference":
         options = {"temperature": 0.0, "format": "json", "endpoint": "chat_completions"}
-        timeout = api_timeout_seconds()
+        timeout = api_timeout_seconds(default=default_timeout)
         if timeout != DEFAULT_API_TIMEOUT_SECONDS:
             options["timeout_seconds"] = timeout
         return options
@@ -57,7 +57,8 @@ def response_format(format):
     return None
 
 
-def create_chat_model(model_id=None, *, local_model="gemma4:e2b", **options):
+def create_chat_model(model_id=None, *, local_model="gemma4:e2b",
+                      default_timeout=DEFAULT_API_TIMEOUT_SECONDS, **options):
     model_id = model_id or chat_model_id(local_model)
     if chat_provider() == "ollama":
         from langchain_ollama import ChatOllama
@@ -76,7 +77,7 @@ def create_chat_model(model_id=None, *, local_model="gemma4:e2b", **options):
         base_url=settings["OPENAI_BASE_URL"],
         temperature=options.get("temperature", 0.0),
         max_retries=0,
-        timeout=api_timeout_seconds(settings),
+        timeout=api_timeout_seconds(settings, default=default_timeout),
         use_responses_api=False,
         model_kwargs={"response_format": response_format(options.get("format", "json"))}
         if options.get("format", "json") is not None else {},

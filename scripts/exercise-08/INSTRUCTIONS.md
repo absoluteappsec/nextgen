@@ -1,6 +1,6 @@
 # Exercise 08 · Evaluate a three-stage agent workflow
 
-**About 20 minutes plus model response time.** Follow one invoice review from evidence collection to a validated finding. Run from the repository root with the [course environment](../../README.md#setup--check-install). Hosted runs use `gpt-6-luna` through [CheaperInference](../../README.md#cheaperinference-classroom-setup). If your key has an **Allowed models** list, add the exact ID `gpt-6-luna` before running.
+**About 20 minutes plus model response time.** Follow one invoice review from evidence collection to a validated finding. Run from the repository root with the [course environment](../../README.md#setup--check-install). Hosted runs use `deepseek-v4.1-flash-1017` through [CheaperInference](../../README.md#cheaperinference-classroom-setup). If your key has an **Allowed models** list, add the exact ID `deepseek-v4.1-flash-1017` before running. Use `--model ID` to test another allowed model.
 
 ## 1. Run the comparison
 
@@ -10,7 +10,7 @@ python scripts/exercise-08/deepagent_sast_demo.py --output scripts/exercise-00a/
 
 **Direct** reviews instructor-selected evidence in one analysis stage. **Orchestrated** runs the three stages below. Both use the same invoice cases and [review skill](skills/broken-access-control/SKILL.md).
 
-If requests time out, add `OPENAI_TIMEOUT_SECONDS=120` to your repository `.env` and rerun with a fresh report filename. The default is 60 seconds. At 120 seconds the stage and per-case deadlines become 130 and 360 seconds. Use the same timeout and model for the baseline and revised instruction runs.
+Hosted calls default to a 120-second client timeout. The stage and per-case deadlines are 130 and 360 seconds. To change the client timeout, set `OPENAI_TIMEOUT_SECONDS` in your repository `.env`. Use the same timeout and model for the baseline and revised instruction runs, and give reruns a fresh report filename.
 
 | Stage | What it passes along |
 | --- | --- |
@@ -26,7 +26,7 @@ Open `scripts/exercise-00a/results/ex08-baseline.json` and pick one orchestrated
 2. Find an authorization check or candidate in `artifacts.analysis`. Follow its cited route and middleware. Does the control actually run on that route?
 3. Compare `scores.candidate` with `scores.final`. Find whether validation supported, rejected, or left a candidate unresolved. Read the cited source to decide whether the reasoning holds.
 
-If the case stopped early, identify the last accepted artifact and the first failed stage.
+If the case stopped early, identify the last accepted artifact and the first failed stage. For `incomplete_stage`, look at the reason next to the stage in the terminal. The JSON report also records `incomplete_reason` and, when available, `finish_reason` and `artifact_status`.
 
 ## 3. Replay a failed handoff offline
 
@@ -68,8 +68,8 @@ See the [Django authorization examples](DJANGO_AUTHORIZATION_REFERENCE.md) for o
 
 Plan about 20 minutes for setup, report inspection, and one instruction change. Save a live fixture report in advance. If a live run stalls, use the scripted handoffs. Ask students which check blocked a decision and what the cited evidence actually shows.
 
-In one hosted Luna run with the 120-second client timeout, both direct reviews completed, and the receipt review found the expected issue. Both orchestrated runs stopped at the context handoff. Use the report's stage status to distinguish an incomplete handoff from a timeout.
+In an earlier reference run, `gpt-oss-120b` completed both orchestrated cases in 152 seconds using ten model calls. Analysis found the expected receipt issue, but validation did not retain it as a supported finding. Ask students to distinguish successful handoffs from correct findings.
 
-Budget two direct calls and up to 18 orchestrated calls per student across both cases. In [the workflow](agent_workflow.py), only context and validation can read approved source via the Exercise 04a tool. Validation receives no reader when there are zero candidates. Each stage allows up to three model turns and four read requests. Python checks [the handoff schema](workflow_contracts.py) and whether citations refer to evidence the stage had.
+Budget two direct calls and up to 18 orchestrated calls per student across both cases. In [the workflow](agent_workflow.py), only context and validation can read approved source via the Exercise 04a tool. Validation receives no reader when there are zero candidates. Each stage allows up to three model turns and four read requests. The model can request a follow-up read on the second turn. The final turn is reserved for the handoff. Python checks [the handoff schema](workflow_contracts.py) and whether citations refer to evidence the stage had.
 
 </details>

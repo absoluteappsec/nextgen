@@ -62,12 +62,20 @@ class ContractTests(unittest.TestCase):
                 parse_output("validation", AIMessage(content=text))
 
     def test_provider_truncation_and_tool_messages_cannot_be_artifacts(self):
-        for message in (
-            AIMessage(content='{"status":"complete","decisions":[]}', response_metadata={"stopReason": "max_tokens"}),
-            read_calls(1), ToolMessage(content='{"status":"complete","decisions":[]}', tool_call_id="123"),
-        ):
-            with self.assertRaisesRegex(StageFailure, "incomplete_stage"):
+        cases = (
+            (AIMessage(content='{"status":"complete","decisions":[]}', response_metadata={"finish_reason": "length"}),
+             {"incomplete_reason": "unexpected_finish_reason", "finish_reason": "length"}),
+            (read_calls(1), {"incomplete_reason": "pending_tool_calls", "finish_reason": None}),
+            (ToolMessage(content='{"status":"complete","decisions":[]}', tool_call_id="123"),
+             {"incomplete_reason": "no_assistant_reply"}),
+            (AIMessage(content='{"status":"incomplete","decisions":[]}', response_metadata={"finish_reason": "stop"}),
+             {"incomplete_reason": "model_marked_incomplete", "finish_reason": "end_turn",
+              "artifact_status": "incomplete"}),
+        )
+        for message, details in cases:
+            with self.subTest(details=details), self.assertRaisesRegex(StageFailure, "incomplete_stage") as error:
                 parse_output("validation", message)
+            self.assertEqual(error.exception.details, details)
 
     def test_permits_one_json_fence_with_no_extra_text(self):
         message = AIMessage(content='```json\n{"status":"complete","decisions":[]}\n```')
@@ -123,8 +131,11 @@ class WorkflowTests(unittest.TestCase):
         read = {"role": "assistant", "content": "", "tool_calls": [{
             "function": {"name": TOOL_NAME, "arguments": {"artifact": "billing-routes"}},
         }]}
+        follow_up = {"role": "assistant", "content": "", "tool_calls": [{
+            "function": {"name": TOOL_NAME, "arguments": {"artifact": "invoice-policy"}},
+        }]}
         done = {"done": True, "done_reason": "stop", "prompt_eval_count": 10, "eval_count": 5}
-        messages = [read, {"content": context_reply().text}, {"content": candidate.text},
+        messages = [read, follow_up, {"content": context_reply().text}, {"content": candidate.text},
                     read, {"content": validated.text}]
         with patch.object(model._client, "chat", side_effect=[
             iter([{**done, "message": message}]) for message in messages
@@ -132,12 +143,17 @@ class WorkflowTests(unittest.TestCase):
             run = self.run_models(model)
         self.assertEqual(run["status"], "complete", run)
         turns = [call.kwargs for call in chat.call_args_list]
-        for index in (0, 3):
+        for index in (0, 1, 4):
             self.assertEqual(turns[index]["tools"][0]["function"]["name"], TOOL_NAME)
         self.assertNotIn("tools", turns[2])
-        self.assertEqual(turns[2]["format"]["title"], "AnalysisArtifact")
+        self.assertEqual(turns[2]["format"]["title"], "ContextArtifact")
+        system_text = next(message["content"] for message in turns[2]["messages"] if message["role"] == "system")
+        self.assertIn('"artifact": "invoice-policy", "start_line": 1, "end_line": 6', system_text)
+        self.assertEqual(turns[3]["format"]["title"], "AnalysisArtifact")
+        self.assertEqual([read["artifact_id"] for read in run["stages"][0]["tool_requests"]],
+                         ["billing-routes", "invoice-policy"])
         self.assertEqual(run["artifacts"]["validation"]["decisions"][0]["outcome"], "supported")
-        self.assertEqual(total_usage(run["stages"])["total_tokens"], 75)
+        self.assertEqual(total_usage(run["stages"])["total_tokens"], 90)
 
 
     def test_truncated_or_mixed_tool_turn_never_dispatches_a_read(self):
@@ -282,8 +298,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(report["metrics"]["direct"]["completion"]["value"], 1)
         self.assertIn("Trace the route evidence", repr(model.invoke.call_args))
 
-    def test_hosted_cli_defaults_to_luna_and_extends_deadlines(self):
-        settings = {"OPENAI_BASE_URL": "https://api.cheaperinference.com/v1", "OPENAI_TIMEOUT_SECONDS": "120"}
+    def test_hosted_cli_defaults_to_deepseek_and_extends_deadlines(self):
+        settings = {"OPENAI_BASE_URL": "https://api.cheaperinference.com/v1"}
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "report.json"
             model = Mock()
@@ -294,7 +310,7 @@ class WorkflowTests(unittest.TestCase):
                 main(["--modes", "direct", "--output", str(output)])
             report = json.loads(output.read_text(encoding="utf-8"))
 
-        create.assert_called_once_with("gpt-6-luna", format=None)
+        create.assert_called_once_with("deepseek-v4.1-flash-1017", format=None, default_timeout=120)
         self.assertEqual(report["configuration"]["inference"]["timeout_seconds"], 120)
         self.assertEqual(report["limits"]["stage_seconds"], 130)
         self.assertEqual(report["limits"]["workflow_seconds"], 360)

@@ -32,12 +32,13 @@ TOOL_LIMIT = 4
 STAGE_SECONDS = 70
 WORKFLOW_SECONDS = 180
 RECURSION_LIMIT = 24
+HOSTED_TIMEOUT_SECONDS = 120
 
 
 def timing_limits():
     extra = 0
     if chat_provider() == "cheaperinference":
-        extra = max(0, api_timeout_seconds() - DEFAULT_API_TIMEOUT_SECONDS)
+        extra = max(0, api_timeout_seconds(default=HOSTED_TIMEOUT_SECONDS) - DEFAULT_API_TIMEOUT_SECONDS)
     return STAGE_SECONDS + extra, WORKFLOW_SECONDS + 3 * extra
 
 
@@ -46,7 +47,7 @@ def completion_reason(message):
     if "stopReason" in metadata:
         return metadata["stopReason"]
     reason = chat_completion_reason(message)
-    if reason in {"end_turn", "tool_calls"}:
+    if reason in ("end_turn", "tool_calls"):
         return "tool_use" if message.tool_calls else "end_turn"
     return reason
 
@@ -56,9 +57,10 @@ def timestamp():
 
 
 class StageFailure(Exception):
-    def __init__(self, category, issues=None):
+    def __init__(self, category, issues=None, *, details=None):
         self.category = category
         self.issues = issues
+        self.details = details or {}
         super().__init__(category)
 
 
@@ -122,10 +124,17 @@ class StagePolicy(AgentMiddleware):
                 system = SystemMessage(content=(
                     f"{before_output}\nYour next response must be a native {TOOL_NAME} call. "
                     f"{assignment} {tools[0].description} "
-                    "Copy the exact artifact IDs, and request all needed files in one batch."
+                    "Copy exact artifact IDs from the catalog. Group reads you already know you need. "
+                    "You can ask for a follow-up read if the first results point to another relevant file."
                 ))
-            elif self.record["tool_requests"]:
-                tools = []
+        if self.can_read and system is not None and (observed := observed_reads(self.record)):
+            ranges = [ref.model_dump() for ref in observed]
+            system = SystemMessage(content=(
+                f"{system.text}\n\nAccepted source ranges: {json.dumps(ranges)}. "
+                "Use these exact artifact IDs in citations, even if the read requested a path. "
+                "Keep every citation inside a listed range. In a context handoff, include a source_artifacts "
+                "range covering each observation you cite."
+            ))
         if self.can_read and not tools and system is not None:
             system = SystemMessage(content=system.text + "\n\nThe evidence window is closed. "
                                    "Return the final JSON object now using only gathered evidence.")
@@ -300,11 +309,17 @@ def observed_reads(record):
 
 
 def parse_output(stage, message):
-    if (
-        not isinstance(message, AIMessage) or message.tool_calls or message.invalid_tool_calls
-        or completion_reason(message) not in (None, "end_turn", "stop_sequence")
-    ):
-        raise StageFailure("incomplete_stage")
+    if not isinstance(message, AIMessage):
+        raise StageFailure("incomplete_stage", details={"incomplete_reason": "no_assistant_reply"})
+    reason = completion_reason(message)
+    known_reasons = (
+        None, "end_turn", "stop_sequence", "tool_use", "length", "max_tokens", "content_filter",
+    )
+    details = {"finish_reason": reason if reason in known_reasons else "unrecognized"}
+    if message.tool_calls or message.invalid_tool_calls:
+        raise StageFailure("incomplete_stage", details={**details, "incomplete_reason": "pending_tool_calls"})
+    if reason not in (None, "end_turn", "stop_sequence"):
+        raise StageFailure("incomplete_stage", details={**details, "incomplete_reason": "unexpected_finish_reason"})
     text = message.text.strip()
     wrapped = re.fullmatch(
         r"```(?:json)?[^\S\n]*\n(.*?)\n```|<response>\s*(.*?)\s*</response>", text, re.DOTALL | re.IGNORECASE,
@@ -320,7 +335,9 @@ def parse_output(stage, message):
     except ValueError as exc:
         raise StageFailure("invalid_output", ["invalid_json"]) from exc
     if artifact.status != "complete":
-        raise StageFailure("incomplete_stage")
+        raise StageFailure("incomplete_stage", details={
+            **details, "incomplete_reason": "model_marked_incomplete", "artifact_status": artifact.status,
+        })
     return artifact
 
 
@@ -423,7 +440,7 @@ def execute_stage(stage, state):
         record.update(status="complete", artifact_ref=f"artifacts.{stage}")
         return state
     except StageFailure as exc:
-        record.update(status="failed", error=exc.category)
+        record.update(status="failed", error=exc.category, **exc.details)
         if exc.issues:
             record["validation_issues"] = exc.issues
         raise
