@@ -48,6 +48,16 @@ python scripts/exercise-22/run_eval.py compare exercise22-results/baseline.json 
 
 The judge sees the reviewed reference and the answer. Consider whether it may favor answers from the same model. For a held-out check, rerun the benchmark with `--split held-out` and the chosen prompt.
 
+## Optional live tournament
+
+Run this command from the repository root after setting `OPENAI_BASE_URL` and `OPENAI_API_KEY` in the course `.env`. The tournament uses `glm-5.3-flash` and `gpt-oss-120b` for analysis and `gpt-5.6-luna` as the judge. Without `OPENAI_BASE_URL`, it uses the original Bedrock models and needs AWS credentials. [CheaperInference setup](../../README.md#cheaperinference-classroom-setup)
+
+```console
+python scripts/exercise-22/human_readable_llm_judge.py
+```
+
+The terminal shows a scorecard for each of the five cases and a final leaderboard ranked by case wins. On each scorecard, compare the models’ predictions with the ground-truth label and the judge’s verdict. Add `--verbose` to see raw model responses and tracebacks. One run makes 20 live requests.
+
 ## Optional offline extensions
 
 ```console
@@ -63,5 +73,7 @@ The scripted pairwise judge picks the first position in both orders. Expect **0/
 Allow about three minutes for the datasets, four for the regression, five for calibration, and four to six for the trace. Ask students to explain why a better aggregate score can still fail a case-specific gate. In calibration, distinguish exact label correctness from the [rubric](llm_judge_eval.py) scores for the explanation. Compare scored-response agreement with agreement over all attempts when the live judge leaves cases unresolved.
 
 The optional development benchmark makes four model calls. A live calibration makes six. A class of 30–40 running both once makes 300–400 calls. Keep the scripted results available if provider access is delayed.
+
+The optional live tournament makes 600–800 requests if 30–40 students run it once. For a shared walkthrough, run it once and pause on a scorecard where the judge’s score and binary verdict tell different stories.
 
 </details>
