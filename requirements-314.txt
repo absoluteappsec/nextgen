@@ -13,8 +13,6 @@ attrs==26.1.0
 backoff==2.2.1
 beautifulsoup4==4.15.0
 blis==1.3.3
-boto3==1.43.61
-botocore==1.43.61
 bracex==3.0.1
 cachetools==7.1.6
 catalogue==2.0.10
@@ -81,12 +79,12 @@ jsonschema-specifications==2025.9.1
 kiwisolver==1.5.0
 langchain==1.3.14
 langchain-anthropic==1.5.3
-langchain-aws==1.6.4
 langchain-classic==1.0.8
 langchain-community==0.4.2
 langchain-core==1.5.3
 langchain-google-genai==4.3.2
 langchain-ollama==1.1.0
+langchain-openai==1.4.3
 langchain-protocol==0.0.18
 langchain-text-splitters==1.1.2
 langdetect==1.0.9
@@ -124,6 +122,7 @@ opensearch-protobufs==1.2.0
 opensearch-py==3.2.0
 orjson==3.11.9
 ormsgpack==1.12.2
+openai==2.54.0
 packaging==26.2
 pandas==2.3.3
 pdf2image==1.17.0
@@ -174,7 +173,6 @@ requests-toolbelt==1.0.0
 rich==15.0.0
 rpds-py==2026.6.3
 rsa==4.9.1
-s3transfer==0.19.2
 safetensors==0.8.0
 scipy==1.18.0
 setuptools==83.0.0

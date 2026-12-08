@@ -23,7 +23,7 @@ Save a small excerpt of one capture as UTF-8 text in `scripts/exercise-00a/resul
 
 ## 2. Connect the existing skill, tool, and review stage
 
-Copy this bridge into `scripts/exercise-00a/results/capstone-dynamic/review_stage.py`. Run it with `python scripts/exercise-00a/results/capstone-dynamic/review_stage.py` from the repository root. Edit the assignment for your question. The example uses the Exercise 08 Bedrock profile and limits. Keep the same approved profile and settings on both sides of your experiment.
+Copy this bridge into `scripts/exercise-00a/results/capstone-dynamic/review_stage.py`. Run it with `python scripts/exercise-00a/results/capstone-dynamic/review_stage.py` from the repository root. Edit the assignment for your question. The example uses the same local model and limits as Exercise 08. Pull `qwen3.5:2b` in Ollama before running it. Keep the same Ollama model and settings on both sides of your experiment.
 
 ```python
 import json
@@ -32,12 +32,12 @@ from pathlib import Path
 from time import perf_counter
 
 sys.path.insert(0, str(Path("scripts/exercise-08").resolve()))
-from deepagent_sast_demo import DEFAULT_MODEL, MAX_TOKENS, load_skill
+from deepagent_sast_demo import DEFAULT_MODEL, load_skill
 from agent_workflow import (
     STAGE_SECONDS, StageFailure, StagePolicy, covered, observed_reads,
     parse_output, run_agent_stage, stage_prompt,
 )
-from baseline_eval import create_bedrock_model, prepare_bedrock_environment
+from baseline_eval import chat_provider, create_chat_model
 from langsmith import tracing_context
 from source_reader import FixtureStore
 
@@ -80,11 +80,10 @@ def review(model, assignment):
 
 
 if __name__ == "__main__":
-    # TODO: Choose your approved profile and write the same question for both runs.
-    prepare_bedrock_environment(None)
-    model = create_bedrock_model(DEFAULT_MODEL, None).model_copy(update={"max_tokens": MAX_TOKENS})
+    model = create_chat_model(local_model=DEFAULT_MODEL, format=None)
     assignment = "Assess the claim that the supplied HTTP observation shows marker reflection."
-    report = {"mode": "bedrock", "model_id": model.model_id, **review(model, assignment)}
+    report = {"mode": chat_provider(), "model_id": getattr(model, "model_name", None) or model.model,
+              **review(model, assignment)}
     print(json.dumps(report, indent=2))
 ```
 
@@ -96,7 +95,7 @@ Use the [evaluation template](TEMPLATES.md#evaluation-plan) to define your cases
 
 ### Scripted model fallback
 
-With `review_stage.py` and `evidence.md` in place, copy this into the same directory as `scripted_review.py` and run `python scripts/exercise-00a/results/capstone-dynamic/scripted_review.py`. It uses [Exercise 08's test model](../../scripts/exercise-08/tests/test_agent_workflow.py) to check the existing stage without Bedrock.
+With `review_stage.py` and `evidence.md` in place, copy this into the same directory as `scripted_review.py` and run `python scripts/exercise-00a/results/capstone-dynamic/scripted_review.py`. It uses [Exercise 08's test model](../../scripts/exercise-08/tests/test_agent_workflow.py) to check the existing stage without an Ollama server.
 
 ```python
 import json

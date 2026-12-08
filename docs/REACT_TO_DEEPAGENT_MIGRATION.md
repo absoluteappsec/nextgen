@@ -13,7 +13,7 @@ Migration of all LangChain ReAct agents to the new DeepAgent framework.
 | Aspect | ReAct (Old) | DeepAgent (New) |
 |--------|-------------|-----------------|
 | Import | `from langchain.agents import create_react_agent, AgentExecutor` | `from deepagents import create_deep_agent` |
-| LLM | `ChatBedrock` | `ChatBedrockConverse` (recommended) |
+| LLM | `ChatOllama` | `ChatOllama` |
 | Prompt | Manual ReAct format with `Thought/Action/Observation` | Simple `system_prompt` string |
 | Executor | Requires `AgentExecutor` wrapper | Not needed - returns compiled LangGraph |
 | Input | `{"input": "..."}` | `{"messages": [{"role": "user", "content": "..."}]}` |
@@ -27,12 +27,12 @@ Migration of all LangChain ReAct agents to the new DeepAgent framework.
 ### Before (ReAct)
 ```python
 from langchain.agents import create_react_agent, AgentExecutor
-from langchain_aws import ChatBedrock
+from langchain_ollama import ChatOllama
 from langchain_core.prompts import PromptTemplate
 
-llm = ChatBedrock(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    model_kwargs={"temperature": 0.6},
+llm = ChatOllama(
+    model="gemma4:e2b",
+    temperature=0.6,
 )
 
 REACT_TEMPLATE = """You are an agent...
@@ -70,15 +70,15 @@ output = result["output"]
 ```python
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
-from langchain_aws import ChatBedrockConverse
+from langchain_ollama import ChatOllama
 import os
 
 # CRITICAL: Use absolute paths for reliable file access
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 repo_path = os.path.join(SCRIPT_DIR, "repo")
 
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+llm = ChatOllama(
+    model="gemma4:e2b",
     temperature=0.6,
 )
 
@@ -159,12 +159,12 @@ deepagents
 ```python
 # Remove
 from langchain.agents import create_react_agent, AgentExecutor
-from langchain_aws import ChatBedrock
+from langchain_ollama import ChatOllama
 
 # Add
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend  # CRITICAL for file access
-from langchain_aws import ChatBedrockConverse
+from langchain_ollama import ChatOllama
 ```
 
 ---

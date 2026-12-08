@@ -65,10 +65,10 @@ DeepAgent abstracts away the complexity:
 
 ```python
 from deepagents import create_deep_agent
-from langchain_aws import ChatBedrockConverse
+from langchain_ollama import ChatOllama
 
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+llm = ChatOllama(
+    model="gemma4:e2b",
     temperature=0.6,
 )
 
@@ -93,13 +93,13 @@ That's it. No prompt template. No executor. No parsing error handlers.
 
 ```python
 from langchain.agents import create_react_agent, AgentExecutor
-from langchain_aws import ChatBedrock
+from langchain_ollama import ChatOllama
 from langchain_core.prompts import PromptTemplate
 
 # LLM setup
-llm = ChatBedrock(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    model_kwargs={"temperature": 0.6},
+llm = ChatOllama(
+    model="gemma4:e2b",
+    temperature=0.6,
 )
 
 # Verbose ReAct prompt template
@@ -162,11 +162,11 @@ output = result["output"]
 
 ```python
 from deepagents import create_deep_agent
-from langchain_aws import ChatBedrockConverse
+from langchain_ollama import ChatOllama
 
-# LLM setup (note: ChatBedrockConverse is now recommended)
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+# Local Ollama model
+llm = ChatOllama(
+    model="gemma4:e2b",
     temperature=0.6,
 )
 
@@ -206,13 +206,13 @@ output = result["messages"][-1].content
 ```python
 # Remove
 from langchain.agents import create_react_agent, AgentExecutor
-from langchain_aws import ChatBedrock
+from langchain_ollama import ChatOllama
 from langchain_core.prompts import PromptTemplate
 
 # Add
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend  # Required for file access!
-from langchain_aws import ChatBedrockConverse
+from langchain_ollama import ChatOllama
 import os
 ```
 
@@ -220,15 +220,15 @@ import os
 
 ```python
 # Before
-llm = ChatBedrock(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    model_kwargs={"temperature": 0.6},
+llm = ChatOllama(
+    model="gemma4:e2b",
+    temperature=0.6,
 )
 
 # After
-llm = ChatBedrockConverse(
-    model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    temperature=0.6,  # Note: direct parameter, not in model_kwargs
+llm = ChatOllama(
+    model="gemma4:e2b",
+    temperature=0.6,
 )
 ```
 

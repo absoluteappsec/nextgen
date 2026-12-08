@@ -1,14 +1,23 @@
 # Exercise 10 · Test an LLM response contract
 
-**Optional supplement.** Use Python 3.12 and the pinned course environment. Run commands from the repository root.
+**Optional supplement.** Check the shape of an answer before scoring its label. Run from the repository root with the course Python environment.
+
+## Run the offline test
 
 ```console
 python -m pytest -q -o markers=integration -m "not integration" scripts/extras/exercise-10/agentic_test.py
 ```
 
-The offline test accepts the expected JSON boolean and rejects a string with the same spelling. Expect one pass and one deselected live test. Compare this direct assertion with the dataset-based gates in [Exercise 22](../../exercise-22/INSTRUCTIONS.md).
+Expect one pass and one deselected test. The contract accepts JSON `true` and rejects the string `"true"`. Compare this one-response check with [Exercise 22’s dataset gates](../../exercise-22/INSTRUCTIONS.md).
 
-For the optional live assertion, start Ollama, pull `gemma4:e2b` and `embeddinggemma`, then run `python loaders/rebuild_vtm_ollama.py` from the repository root. The test validates the final JSON before checking its label.
+## Optional live assertion
+
+Configure [CheaperInference](../../../README.md#cheaperinference-classroom-setup) for `glm-5.3-flash`. Start Ollama for retrieval, then build the local index.
+
+```console
+ollama pull embeddinggemma
+python loaders/rebuild_vtm_ollama.py
+```
 
 macOS and Linux:
 
@@ -24,4 +33,4 @@ python -m pytest -q -o markers=integration -m integration scripts/extras/exercis
 Remove-Item Env:ABSAPPSEC_LIVE_TESTS
 ```
 
-**Instructor notes.** Allow about three minutes for the offline test. Ask why valid output format and a correct label are independent. If demonstrating the live test, discuss why one passing case says little about repeated behavior. Use the offline command if Ollama or the local index is unavailable.
+**Instructor notes.** Allow three minutes for the offline test. Ask what you learn from a valid answer with the wrong label, then discuss what one live pass can tell you about reliability.

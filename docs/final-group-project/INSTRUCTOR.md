@@ -13,18 +13,18 @@ Use the updated presentation for sequence and project expectations, especially s
 
 ### Required live functionality for the live paths
 
-- [ ] For any live model run, verify that the course AWS profile or credentials, source region, and permissions allow the chosen Bedrock inference profile. Use the existing dotenv conventions and ensure example runs and handoffs contain no credentials. Use saved or scripted evidence if access fails. The minimum project can be completed offline.
-- [ ] From the repository root, run `python scripts/exercise-00/chatbot.py` on the classroom Python 3.12 environment. Ask one question and wait for a streamed answer. If students use a different AWS identity, repeat the check with one student account. Follow the [lab setup instructions](../../scripts/exercise-00/INSTRUCTIONS.md).
+- [ ] For any live model run, verify that the local Ollama server is running and the classroom machines have pulled the required models. Keep credentials out of example runs and handoffs. Use saved or scripted evidence if access fails. The minimum project can be completed offline.
+- [ ] From the repository root, run `python scripts/exercise-00/chatbot.py` on the classroom Python 3.12 environment. Ask one question and wait for a streamed answer. Repeat the check on a representative student machine. Follow the [lab setup instructions](../../scripts/exercise-00/INSTRUCTIONS.md).
 - [ ] For live Track B HTTP collection, run `python scripts/exercise-09/agentic_dast_xss.py` on the classroom image. It should open its own loopback listener, return one HTTP 200, and report the inert marker in the response. The loopback example was verified during preparation of this guide. Use the simulated HTTP artifact if the classroom environment blocks the listener.
 
 ### Optional live functionality
 
 - [ ] Test existing Playwright and Chromium with Exercise 09's `--live` only if using that walkthrough. The browser renders the captured fixture response in an offline context. Retain the bundled simulation if the runtime is unavailable.
-- [ ] If showing live retrieval or judging, verify Titan embedding or judge access separately. Plan a saved comparison for either. For an optional VTM walkthrough, prepare a vetted checkout before class and select the files permitted by Exercise 08.
+- [ ] If showing live Exercise 04 retrieval, pull `embeddinggemma` and `gemma4:e2b` before class. If showing live judging, verify judge access separately. Plan a saved comparison for either. For an optional VTM walkthrough, prepare a vetted checkout before class and select the files permitted by Exercise 08.
 
 ### Known unverified integrations
 
-- [ ] This guide's live checks used Bedrock and the bundled HTTP fixture. Titan embeddings, the live judge, Playwright, and hosted tracing require separate checks in the classroom environment. Playwright was absent from the course environment used for this verification. The stock Exercise 09 command has a separate tool-free interpreter from the capstone bridge.
+- [ ] The historical live capstone reference checks used Bedrock and the bundled HTTP fixture. Local Ollama models, the live judge, Playwright, and hosted tracing require separate checks in the classroom environment. Playwright was absent from the course environment used for this verification. The stock Exercise 09 command has a separate tool-free interpreter from the capstone bridge.
 
 ### Live starter reference results
 
@@ -54,8 +54,8 @@ Have one person per group run the live comparison. For 30–40 students in group
 
 | Slides | Classroom treatment |
 | --- | --- |
-| 23–24 | Verify Python 3.12 before setup and use the actual baseline runner options to repeat and save results. The setup chatbot needs the course FAISS index and Bedrock model and embedding access. Offer an offline check. |
-| 44–46, 53, 59 | The references and route script shown are illustrative. Link the Django and Express references and `list_routes.py`. The dynamic skill reviews evidence. Context `mixed` adds distractors to relevant context. Exercise 04 uses a local corpus of eight small artifacts and needs Titan for semantic retrieval. |
+| 23–24 | Verify Python 3.12 before setup and use the actual baseline runner options to repeat and save results. The setup chatbot needs the bundled Ollama FAISS index and both local models. Offer an offline check. |
+| 44–46, 53, 59 | The references and route script shown are illustrative. Link the Django and Express references and `list_routes.py`. The dynamic skill reviews evidence. Context `mixed` adds distractors to relevant context. Exercise 04 uses a local corpus of eight small artifacts and runs semantic retrieval with Ollama `embeddinggemma`. |
 | 67–81 | The slides describe MCP transports and integrations generally. The course ships a working local stdio client and server. The benchmark and Exercise 08 use the reader directly. The default 08 cases come from the fictional billing fixtures. A vetted VTM checkout is optional and has unknown vulnerability ground truth. |
 | 87–92, 108–109 | Exercise 09 collects a fixed loopback response and includes simulated browser evidence and optional live rendering. Its optional model reviewer has no tools. The capstone's bounded evidence-review task is a student adaptation. Exercise 09a covers a fictional advisory and local deployment excerpts. Keep both activities as short demonstrations before the protected lab. |
 | 103–105 | Exercise 08 stops on a failed required stage. Exercise 22 uses offline scripted examples in its primary activity. Live benchmarking and judges are optional. Keep native 08 case and stage records separate from the compatible Exercise 00a-format comparison inputs. |
